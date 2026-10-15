@@ -28,6 +28,13 @@ export function weekDates(startDate: string): string[] {
   return Array.from({ length: 7 }, (_, index) => shiftDate(startDate, index));
 }
 
+export function formatKoreanWeekOfMonth(startDate: string): string {
+  const date = new Date(`${startDate}T00:00:00Z`);
+  const firstDayOffset = (new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)).getUTCDay() + 6) % 7;
+  const weekNumber = Math.ceil((date.getUTCDate() + firstDayOffset) / 7);
+  return `${date.getUTCMonth() + 1}월 ${weekNumber}주차`;
+}
+
 export function formatKoreanDate(date: string, options?: Intl.DateTimeFormatOptions): string {
   const value = new Date(`${date}T12:00:00+09:00`);
   return new Intl.DateTimeFormat("ko-KR", {

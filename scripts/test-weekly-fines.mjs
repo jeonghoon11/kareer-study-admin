@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { calculateWeeklySummary } from "../src/app/weekly/weekly-summary.ts";
+import { formatKoreanWeekOfMonth } from "../src/app/_lib/dates.ts";
 
 const startDate = "2025-01-06";
 const dates = Array.from({ length: 7 }, (_, index) => {
@@ -31,6 +32,8 @@ assert.equal(successfulWeek.status, "final");
 assert.equal(successfulWeek.members[0].successDays, 5);
 assert.equal(successfulWeek.members[0].missedCheckins, 4);
 assert.equal(successfulWeek.members[0].fine, 0, "five successful days waive every missed check-in");
+assert.equal(calculateWeeklySummary(fiveSuccesses, 4).members[0].fine, 0, "a lower weekly target applies to the same check-in data");
+assert.equal(calculateWeeklySummary(fiveSuccesses, 6).members[0].fine, 2_000, "a higher weekly target recalculates the missing-checkin fine");
 
 const underTarget = makeWeek({
   serverNow: "2025-01-12T15:00:00.000Z",
@@ -70,5 +73,42 @@ const upcoming = calculateWeeklySummary({
 });
 assert.equal(upcoming.status, "upcoming");
 assert.equal(upcoming.members[0].fine, 0);
+
+assert.equal(formatKoreanWeekOfMonth("2026-10-12"), "10월 3주차");
+
+const sampleNames = ["윤서", "승원", "정연", "도훈", "형미", "정훈", "훈진", "하은", "윤지", "다현"];
+const sampleMasks = [
+  ["2026-10-12", "0111110111", "1111111111"],
+  ["2026-10-13", "0110111101", "1110111011"],
+  ["2026-10-14", "1110011110", "1110111110"],
+  ["2026-10-15", "1111010111", "0000010000"],
+];
+const sampleDates = Array.from({ length: 7 }, (_, index) => {
+  const date = new Date("2026-10-12T00:00:00Z");
+  date.setUTCDate(date.getUTCDate() + index);
+  return date.toISOString().slice(0, 10);
+});
+const sampleWeek = {
+  startDate: "2026-10-12",
+  endDate: "2026-10-18",
+  serverNow: "2026-10-15T08:00:00.000Z",
+  members: sampleNames.map((name, memberIndex) => ({
+    id: `sample-${memberIndex}`,
+    joinedOn: "2026-10-12",
+    days: sampleDates.map((date) => {
+      const mask = sampleMasks.find(([sampleDate]) => sampleDate === date);
+      const hasRecord = (index) => mask?.[index + 1][memberIndex] === "1";
+      return {
+        date,
+        wakeCheckin: hasRecord(0) ? { recordedAt: null } : null,
+        studyCheckin: hasRecord(1) ? { submittedAt: date } : null,
+      };
+    }),
+  })),
+};
+const sampleSummary = calculateWeeklySummary(sampleWeek);
+assert.equal(sampleSummary.totalFine, 6_000, "the 10/12–10/15 table has twelve closed misses at the five-day target");
+assert.equal(sampleSummary.members[5].successDays, 4, "Jung-hun's existing 10/15 study proof and today's wake check are retained");
+assert.equal(sampleSummary.members[5].fine, 0);
 
 process.stdout.write("Weekly fine boundaries passed.\n");

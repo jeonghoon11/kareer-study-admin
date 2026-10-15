@@ -46,6 +46,44 @@ export const fineSummaryDescription = style({
   lineHeight: 1.45,
 });
 
+export const successTargetControl = style({
+  display: "flex",
+  alignItems: "center",
+  flexWrap: "wrap",
+  gap: 8,
+  marginTop: 10,
+  color: "#364152",
+  fontSize: 13,
+  fontWeight: 650,
+});
+
+export const successTargetSelect = style({
+  minHeight: 40,
+  padding: "0 28px 0 10px",
+  border: "1px solid #cbd5e1",
+  borderRadius: 10,
+  background: "#fff",
+  color: "#1f2937",
+  font: "inherit",
+  cursor: "pointer",
+  selectors: {
+    "&:focus-visible": {
+      outline: "3px solid rgb(49 100 255 / 28%)",
+      outlineOffset: 2,
+      borderColor: "#3164ff",
+    },
+    "&:disabled": {
+      cursor: "wait",
+      opacity: 0.7,
+    },
+  },
+});
+
+export const successTargetError = style({
+  color: "#9f2525",
+  fontWeight: 500,
+});
+
 export const fineSummaryAmount = style({
   flex: "0 0 auto",
   color: "#1f2937",

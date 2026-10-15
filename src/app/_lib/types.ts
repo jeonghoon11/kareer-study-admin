@@ -4,6 +4,10 @@ export type WakeCheckin = {
   isLate: boolean;
 };
 
+export type WeekWakeCheckin = Omit<WakeCheckin, "recordedAt"> & {
+  recordedAt: string | null;
+};
+
 export type StudyCheckin = {
   imageUrl: string;
   submittedAt: string;
@@ -11,11 +15,15 @@ export type StudyCheckin = {
   version: number;
 };
 
+export type WeekStudyCheckin = Omit<StudyCheckin, "imageUrl"> & {
+  imageUrl: string | null;
+};
+
 export type WeekDay = {
   date: string;
   wakeDeadline: string;
-  wakeCheckin: WakeCheckin | null;
-  studyCheckin: StudyCheckin | null;
+  wakeCheckin: WeekWakeCheckin | null;
+  studyCheckin: WeekStudyCheckin | null;
 };
 
 export type WeekMember = {
@@ -30,6 +38,7 @@ export type WeekResponse = {
   startDate: string;
   endDate: string;
   serverNow: string;
+  successTarget: number;
   members: WeekMember[];
 };
 

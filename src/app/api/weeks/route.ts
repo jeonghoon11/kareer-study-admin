@@ -1,14 +1,16 @@
 import { errorResponse, fail } from "../../../shared/http/api-response";
 import { isMonday, shiftDate } from "../../../shared/time/korean-date";
 import { publicStudyImageUrl, supabaseRpc, supabaseSelect } from "../../../shared/supabase/server";
+import { WEEKLY_SUCCESS_TARGET } from "../../weekly/weekly-summary";
 
 export const dynamic = "force-dynamic";
 
 type Clock = { date: string; serverNow: string };
 type MemberRow = { id: string; name: string; display_order: number; joined_on: string };
 type DeadlineRow = { member_id: string; deadline_time: string; effective_from: string };
-type WakeRow = { member_id: string; date: string; recorded_at: string; deadline_time: string; is_late: boolean };
-type StudyRow = { member_id: string; date: string; image_path: string; submitted_at: string; updated_at: string; version: number };
+type WakeRow = { member_id: string; date: string; recorded_at: string | null; deadline_time: string; is_late: boolean };
+type StudyRow = { member_id: string; date: string; image_path: string | null; submitted_at: string; updated_at: string; version: number };
+type WeeklyTargetRow = { success_target: number };
 
 function rowsForWeek<T>(table: string, columns: string, ids: string[], start: string, end: string) {
   const query = new URLSearchParams({ select: columns, member_id: `in.(${ids.join(",")})` });
@@ -23,18 +25,24 @@ export async function GET(request: Request) {
     if (!isMonday(startDate)) fail("INVALID_INPUT");
 
     const endDate = shiftDate(startDate, 6);
-    const [clock, members] = await Promise.all([
+    const [clock, members, savedTargets] = await Promise.all([
       supabaseRpc<Clock | Clock[]>("get_server_clock", {}, "publishable"),
       supabaseSelect<MemberRow[]>("members", new URLSearchParams({
         select: "id,name,display_order,joined_on",
         is_active: "eq.true",
         order: "display_order.asc",
       })),
+      supabaseSelect<WeeklyTargetRow[]>("weekly_success_targets", new URLSearchParams({
+        select: "success_target",
+        week_start: `eq.${startDate}`,
+        limit: "1",
+      })),
     ]);
     const serverClock = Array.isArray(clock) ? clock[0] : clock;
+    const successTarget = savedTargets[0]?.success_target ?? WEEKLY_SUCCESS_TARGET;
 
     if (members.length === 0) {
-      return Response.json({ startDate, endDate, serverNow: serverClock.serverNow, members: [] });
+      return Response.json({ startDate, endDate, serverNow: serverClock.serverNow, successTarget, members: [] });
     }
 
     const memberIds = members.map((member) => member.id);
@@ -66,7 +74,7 @@ export async function GET(request: Request) {
             isLate: wake.is_late,
           } : null,
           studyCheckin: study ? {
-            imageUrl: publicStudyImageUrl(study.image_path),
+            imageUrl: study.image_path ? publicStudyImageUrl(study.image_path) : null,
             submittedAt: study.submitted_at,
             updatedAt: study.updated_at,
             version: study.version,
@@ -75,7 +83,7 @@ export async function GET(request: Request) {
       }),
     }));
 
-    return Response.json({ startDate, endDate, serverNow: serverClock.serverNow, members: result });
+    return Response.json({ startDate, endDate, serverNow: serverClock.serverNow, successTarget, members: result });
   } catch (error) {
     return errorResponse(error);
   }

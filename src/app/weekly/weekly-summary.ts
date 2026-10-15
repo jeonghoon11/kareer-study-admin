@@ -1,6 +1,6 @@
 type WeeklyDay = {
   date: string;
-  wakeCheckin: { recordedAt: string } | null;
+  wakeCheckin: { recordedAt: string | null } | null;
   studyCheckin: { submittedAt: string } | null;
 };
 
@@ -59,7 +59,7 @@ function koreanWeekStart(date: string): string {
   return shiftDate(date, -daysSinceMonday);
 }
 
-export function calculateWeeklySummary(week: WeeklyData): WeeklySummary {
+export function calculateWeeklySummary(week: WeeklyData, successTarget = WEEKLY_SUCCESS_TARGET): WeeklySummary {
   const today = koreanDate(new Date(week.serverNow));
   const currentWeekStart = koreanWeekStart(today);
   let status: WeekFineStatus;
@@ -97,7 +97,7 @@ export function calculateWeeklySummary(week: WeeklyData): WeeklySummary {
       memberId: member.id,
       successDays,
       missedCheckins,
-      fine: successDays >= WEEKLY_SUCCESS_TARGET ? 0 : missedCheckins * CHECKIN_FINE,
+      fine: successDays >= successTarget ? 0 : missedCheckins * CHECKIN_FINE,
     };
   });
 

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Badge } from "@seed-design/react";
 import { errorMessage, requestJson } from "../_lib/api";
-import { formatKoreanDate, formatKoreanTime, koreanDate, koreanWeekStart, millisecondsUntilKoreanMidnight, shiftDate, weekDates } from "../_lib/dates";
+import { formatKoreanDate, formatKoreanTime, formatKoreanWeekOfMonth, koreanDate, koreanWeekStart, millisecondsUntilKoreanMidnight, shiftDate, weekDates } from "../_lib/dates";
 import type { WeekDay, WeekMember, WeekResponse } from "../_lib/types";
 import { calculateWeeklySummary, CHECKIN_FINE, WEEKLY_SUCCESS_TARGET } from "./weekly-summary";
 import type { WeekFineStatus } from "./weekly-summary";
@@ -17,7 +17,7 @@ const WEEKDAY_NAMES = ["월", "화", "수", "목", "금", "토", "일"];
 
 function fineStatusLabel(status: WeekFineStatus): string {
   if (status === "final") return "확정";
-  if (status === "provisional") return "잠정";
+  if (status === "provisional") return "예상";
   return "예정";
 }
 
@@ -27,14 +27,14 @@ function fineStatusTone(status: WeekFineStatus): "positive" | "warning" | "neutr
   return "neutral";
 }
 
-function fineStatusDescription(status: WeekFineStatus): string {
+function fineStatusDescription(status: WeekFineStatus, successTarget: number): string {
   if (status === "provisional") {
     return "오늘 이전 날짜의 누락만 계산해요. 오늘 빠진 인증은 한국 시간 자정 이후 반영돼요.";
   }
   if (status === "final") {
-    return `성공일 ${WEEKLY_SUCCESS_TARGET}일 이상은 벌금이 없고, 그보다 적으면 빠진 인증 건마다 ₩${CHECKIN_FINE}이에요.`;
+    return `성공일 ${successTarget}일 이상은 벌금이 없고, 그보다 적으면 빠진 인증 건마다 ₩${CHECKIN_FINE}이에요.`;
   }
-  return "이 주가 시작되면 기록을 기준으로 계산해요.";
+  return `주 ${successTarget}회 성공을 기준으로 계산해요.`;
 }
 
 function formatFine(amount: number): string {
@@ -58,9 +58,12 @@ function WakeStatus({ day, isToday, isFuture, isBeforeJoin }: { day: WeekDay; is
 
   const status = day.wakeCheckin.isLate ? "지각" : "인증";
   const tone = day.wakeCheckin.isLate ? "late" : "complete";
+  const recordedTime = day.wakeCheckin.recordedAt
+    ? `${formatKoreanTime(day.wakeCheckin.recordedAt)} · `
+    : "";
   return (
     <StatusText tone={tone}>
-      기상 · {formatKoreanTime(day.wakeCheckin.recordedAt)} · {status}
+      기상 · {recordedTime}{status}
     </StatusText>
   );
 }
@@ -86,6 +89,8 @@ function StudyStatus({
   if (!day.studyCheckin) return <StatusText tone="missing">취준 · 미인증</StatusText>;
 
   const imageUrl = day.studyCheckin.imageUrl;
+  if (!imageUrl) return <StatusText tone="complete">취준 · 인증</StatusText>;
+
   return (
     <button
       className={`${styles.status} ${styles.study} ${styles.studyButton}`}
@@ -151,6 +156,8 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
   const [retryCount, setRetryCount] = useState(0);
   const [focusRefresh, setFocusRefresh] = useState(0);
   const [proof, setProof] = useState<{ memberName: string; date: string; imageUrl: string } | null>(null);
+  const [targetSaving, setTargetSaving] = useState(false);
+  const [targetSaveError, setTargetSaveError] = useState("");
 
   useEffect(() => {
     const refreshWhenVisible = () => {
@@ -175,11 +182,13 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
   }, [startDate, retryCount, focusRefresh]);
 
   const dates = weekDates(startDate);
-  const loading = !error && week?.startDate !== startDate;
-  const displayedMembers = week?.startDate === startDate ? week.members : [];
-  const weeklySummary = week?.startDate === startDate && !error ? calculateWeeklySummary(week) : null;
+  const displayedWeek = week?.startDate === startDate && !error ? week : null;
+  const loading = !error && !displayedWeek;
+  const displayedMembers = displayedWeek?.members ?? [];
+  const weeklySummary = displayedWeek ? calculateWeeklySummary(displayedWeek, displayedWeek.successTarget) : null;
   const memberSummaries = new Map(weeklySummary?.members.map((summary) => [summary.memberId, summary]) ?? []);
   const weekLabel = `${formatKoreanDate(startDate)} – ${formatKoreanDate(shiftDate(startDate, 6))}`;
+  const weekTitle = formatKoreanWeekOfMonth(startDate);
   const currentStart = today ? koreanWeekStart(new Date(`${today}T00:00:00+09:00`)) : initialStartDate;
 
   useEffect(() => {
@@ -195,8 +204,39 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
 
   function navigateToWeek(nextStartDate: string) {
     setError("");
+    setTargetSaveError("");
     if (nextStartDate === startDate) setRetryCount((count) => count + 1);
     else setStartDate(nextStartDate);
+  }
+
+  async function saveSuccessTarget(successTarget: number) {
+    if (!displayedWeek || targetSaving || successTarget < 1 || successTarget > 7) return;
+
+    const weekStart = displayedWeek.startDate;
+    const previousTarget = displayedWeek.successTarget;
+    setTargetSaving(true);
+    setTargetSaveError("");
+    setWeek((currentWeek) => currentWeek?.startDate === weekStart
+      ? { ...currentWeek, successTarget }
+      : currentWeek);
+
+    try {
+      const saved = await requestJson<{ weekStart: string; successTarget: number }>("/api/weekly-success-target", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ weekStart, successTarget }),
+      });
+      setWeek((currentWeek) => currentWeek?.startDate === saved.weekStart
+        ? { ...currentWeek, successTarget: saved.successTarget }
+        : currentWeek);
+    } catch (requestError) {
+      setWeek((currentWeek) => currentWeek?.startDate === weekStart
+        ? { ...currentWeek, successTarget: previousTarget }
+        : currentWeek);
+      setTargetSaveError(errorMessage(requestError));
+    } finally {
+      setTargetSaving(false);
+    }
   }
 
   return (
@@ -212,7 +252,7 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
       <section className={styles.heading} aria-labelledby="page-title">
         <div>
           <p className={styles.eyebrow}>카리어 취업준비 스터디</p>
-          <h1 id="page-title">이번 주 인증 현황</h1>
+          <h1 id="page-title">{weekTitle} 인증 현황</h1>
           <p className={styles.weekRange}>{weekLabel}</p>
         </div>
         <nav className={styles.weekNav} aria-label="주간 현황 이동">
@@ -222,7 +262,7 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
         </nav>
       </section>
 
-      {weeklySummary && (
+      {weeklySummary && displayedWeek && (
         <section className={summaryStyles.fineSummary} aria-labelledby="weekly-fine-heading">
           <div className={summaryStyles.fineSummaryContent}>
             <div className={summaryStyles.fineSummaryTitle}>
@@ -231,7 +271,23 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
                 {fineStatusLabel(weeklySummary.status)}
               </Badge>
             </div>
-            <p className={summaryStyles.fineSummaryDescription}>{fineStatusDescription(weeklySummary.status)}</p>
+            <p className={summaryStyles.fineSummaryDescription}>{fineStatusDescription(weeklySummary.status, displayedWeek.successTarget)}</p>
+            <label className={summaryStyles.successTargetControl} htmlFor="weekly-success-target">
+              <span>주간 성공 목표</span>
+              <select
+                id="weekly-success-target"
+                className={summaryStyles.successTargetSelect}
+                value={displayedWeek.successTarget}
+                disabled={targetSaving}
+                onChange={(event) => void saveSuccessTarget(Number(event.currentTarget.value))}
+              >
+                {Array.from({ length: 7 }, (_, index) => index + 1).map((target) => (
+                  <option key={target} value={target}>{target}회</option>
+                ))}
+              </select>
+              {targetSaving && <span role="status">저장 중</span>}
+              {targetSaveError && <span className={summaryStyles.successTargetError} role="alert">저장 실패: {targetSaveError}</span>}
+            </label>
           </div>
           <strong className={summaryStyles.fineSummaryAmount}>
             {formatFine(weeklySummary.totalFine)}
@@ -304,7 +360,7 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
                       <td className={styles.summaryCell}>
                         {memberSummary ? (
                           <div className={summaryStyles.memberSummary}>
-                            <span>성공 {memberSummary.successDays}/{WEEKLY_SUCCESS_TARGET}</span>
+                            <span>성공 {memberSummary.successDays}/{displayedWeek?.successTarget ?? WEEKLY_SUCCESS_TARGET}</span>
                             <span className={summaryStyles.memberFine}>
                               {fineStatusLabel(weeklySummary?.status ?? "upcoming")} {formatFine(memberSummary.fine)}
                             </span>
