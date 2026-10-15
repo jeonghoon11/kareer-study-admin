@@ -1,10 +1,11 @@
 # 카리어 취준스 기술 명세
 
-상태: 정책·기술 구성 확정, 구현 전 · 2026-10-15
+상태: 앱 구현·Supabase 수동 구성 검증 완료, Vercel 배포 전 · 2026-10-15
 
-이 문서가 제품 동작과 데이터 규칙의 원본이다. 사용자가 기존 제안을 승인했으며,
-기상 판정에는 5분 유예와 인증·지각·미인증 세 가지 상태를 적용한다.
-운영 시작일·배포 환경·Supabase 대상 등 실제 운영 설정은 구현 시 지정한다.
+이 문서가 제품 동작과 데이터 규칙의 원본이다. 기상 판정에는 5분 유예와
+인증·지각·미인증 세 가지 상태를 적용한다. Supabase 프로젝트는
+`kareer-study-admin` (ref `ttiqswuvsfjinzewpvko`)이며 Dashboard에서 수동 구성했다.
+Vercel 프로젝트도 연결했지만 production 배포는 서버 secret 등록 후 진행한다.
 
 ## 1. 목표와 범위
 
@@ -157,9 +158,9 @@
 
 ## 4. 기술 구성
 
-React + TypeScript + Next.js App Router를 사용한다.
-인증 UI와 서버 쓰기 경계를 같은 저장소에서 관리한다.
-기술 선택은 확정했으며 패키지는 아직 설치하지 않았다.
+React 19.3.0, TypeScript, Next.js 16.4.1 App Router를 사용한다.
+인증 UI와 서버 쓰기 경계를 같은 저장소에서 관리하고 CSS Modules로 스타일링한다.
+필요한 패키지 설치와 앱 초기화는 완료했다.
 
 페이지별 배치와 시각 스타일은 [docs/design.md](design.md)를 따르고,
 PM·PD 검토 결정은 [docs/meetings/page-layout-and-design.md](meetings/page-layout-and-design.md)에 기록한다.
@@ -183,7 +184,8 @@ Supabase Storage: 취준 인증 이미지
 - 프런트엔드 데이터는 서버 조회 결과와 폼 상태만으로 시작하고 전역 상태 관리나
   React Query는 추가 요구가 생길 때 검토한다.
 - 스타일은 CSS Modules를 사용한다. SEED 스킬 보존은 라이브러리 채택을 뜻하지 않는다.
-- 실제 라이브러리 버전과 배포 환경은 설치 승인 후 공식 계약을 확인해 결정한다.
+- Vercel production에는 `SUPABASE_URL`과 `SUPABASE_PUBLISHABLE_KEY`를 등록했다.
+  `SUPABASE_SECRET_KEY`는 아직 등록하지 않았고 값은 공유하지 않는다.
 
 ### 반응형 및 PWA
 
@@ -202,9 +204,14 @@ Supabase Storage: 취준 인증 이미지
 
 모든 실제 시각은 `timestamptz`로 저장하고 한국 날짜는 DB에서 계산한다.
 시간대 없는 마감 시각은 한국 시간의 `time`이며 입력 단위는 분이다.
-다음은 논리 모델이다. DDL 참조 SQL은 저장소에 보존하되, Supabase Dashboard의
-Table Editor와 Storage UI로 리소스를 구성하고 DB 함수는 SQL Editor에 개별 입력한다.
-참조 SQL 파일 전체를 migration으로 실행하거나 `db push`하지 않는다.
+다음은 논리 모델이다. Supabase Dashboard에서 테이블·함수·정책·버킷을 수동 생성했다.
+생성 검증 후 사용자가 선택한 범위대로 로컬 migration SQL 파일은 저장소에서 제거했다.
+이 프로젝트는 Supabase CLI migration이나 `db push`로 스키마를 적용하지 않는다.
+
+수동 구성 검증 결과: 참여자 10명과 초기 마감 10개, 테이블 4개, 함수 6개,
+공개 SELECT 정책 4개와 Storage 공개 SELECT 정책 1개, 공개 버킷 `study-checkins`
+(최대 3 MiB)를 확인했다. 익명 역할은 필요한 참여자 컬럼을 읽고 기상 쓰기 함수를
+실행할 수 없으며, 서버 역할은 해당 쓰기 함수를 실행할 수 있다.
 
 ### `members`
 
@@ -362,62 +369,36 @@ DB 오류 전문이나 secret은 브라우저에 전달하지 않는다.
 ## 9. 파일 배치
 
 ```text
-src/
-  app/
-    page.tsx                    # 주간 현황
-    _components/               # 주간 표와 이미지 보기
-    _data/                     # 주간 조회
-    certify/
-      page.tsx
-      _components/             # 이름 선택, 두 인증, 시간 변경
-    api/                       # 공개 요청을 검증하는 서버 endpoint
-  features/
-    checkins/                  # 두 화면에서 공유하는 인증 규칙·서버 query
-    wake-deadlines/            # 날짜별 마감과 변경 규칙
-  shared/
-    supabase/                  # 서버 전용 client
-    time/                      # 한국 날짜·주간 범위
-supabase/
-  migrations/                  # Dashboard 수동 구성을 위한 현재 DDL 참조본
-    20261015000000_kareer_study.sql
+src/app/
+  page.tsx                     # 주간 현황
+  weekly/                      # 주간 표와 이미지 보기
+  certify/                     # 이름 선택, 두 인증, 마감 변경
+  api/                          # 입력을 검증하는 서버 endpoint
+  _lib/                         # 화면 데이터와 날짜 도우미
+src/shared/
+  http/                         # API 오류 형식과 검증
+  supabase/                     # 서버 전용 Supabase fetch
+  time/                         # 한국 날짜·주간 범위
+supabase/tests/
+  wake-checkin-boundary.sql     # DB 지각 경계 검사
 docs/
   tech-spec.md
 ```
 
-이는 생성 예정 구조다. 공용 코드는 실제로 두 곳 이상에서 같은 규칙을 사용할
-때만 분리하고, 사용하지 않는 빈 디렉터리나 범용 repository 계층은 만들지 않는다.
+공용 코드는 실제로 두 곳 이상에서 같은 규칙을 사용할 때만 분리한다.
 
 ## 10. 검증과 완료 기준
 
-구현 순서:
+구현 확인:
 
-1. React 앱 기반과 Dashboard의 Supabase schema·초기 명단을 준비한다.
-2. DB에서 마감 이력·기상 기록·월별 변경 제한을 검증한다.
-3. 주간 현황과 기상 인증을 연결한다.
-4. 이미지 업로드·보기·교체를 연결한다.
-5. 시간 변경 UI와 모바일·키보드 흐름을 확인한다.
-6. 작은 화면의 가로 넘침·터치 조작, PWA manifest와 설치 아이콘을 확인한다.
+- `pnpm check-types`, `pnpm lint`, `pnpm build`를 통과했다.
+- Supabase Dashboard에서 10명·마감 10개·테이블 4개·함수 6개·정책 5개·공개 버킷을 확인했다.
+- DB 함수에서 10:04:59와 10:05:00은 인증, 10:05:00.001은 지각으로 판정됐다.
+- Playwright CLI의 API 모킹 E2E에서 주간 표 10명, 공개 이미지 대화상자, 이름 선택,
+  기상 기록, 취준 이미지 업로드, 다음 날 적용·월 1회 변경 UI를 확인했다.
+- 데스크톱 1440px 중앙 배치와 모바일 320px·390px 문서 가로 넘침이 없고,
+  주간 표만 내부에서 가로 스크롤되는 것을 확인했다.
+- production manifest와 192px·512px PNG 아이콘 응답이 정상임을 확인했다.
 
-변경 영역에 필요한 최소 단위·DB·브라우저 검증을 사용한다.
-
-- [ ] 10명의 초기 이름·순서·마감이 요구사항과 일치한다.
-- [ ] 기상만 완료, 취준만 완료, 둘 다 완료가 각각 표시된다.
-- [ ] 기상 중복·동시 요청이 최초 시각을 바꾸지 않는다.
-- [ ] 10:00 기준 10:04:59와 10:05:00은 인증, 10:05:00.001과 10:05:01은 지각인지 검사한다.
-- [ ] 유예 전후 기록이 없는 참여자는 미인증이고 자동 지각 처리되지 않는지 검사한다.
-- [ ] 기기 날짜·시각을 바꿔도 서버 판정은 유지된다.
-- [ ] 한국 시간 자정·월요일·월말·연말 경계를 검사한다.
-- [ ] 월 1회 제한이 동시 요청에서도 지켜진다.
-- [ ] 초기 시간 등록과 동일 값 저장은 변경 횟수를 쓰지 않는다.
-- [ ] 시간 변경 뒤 오늘·과거 결과가 유지되고 적용일에 새 마감이 사용된다.
-- [ ] 업로드 실패·DB 실패·중복 요청·교체 충돌·자정 경과에서 기존 인증이 보존된다.
-- [ ] 새로고침과 다른 기기에서 같은 주간 데이터·이미지를 볼 수 있다.
-- [ ] 이름 전환 중 응답과 파일이 다른 사람에게 잘못 반영되지 않는다.
-- [ ] 공개 key로 직접 쓰기·서버 전용 함수 실행·Storage 수정이 거부된다.
-- [ ] 모바일 표, 로딩·오류·재시도, 키보드와 이미지 대화상자를 확인한다.
-- [ ] 320px 모바일·데스크톱 중앙 레이아웃, PWA manifest·아이콘을 확인한다.
-
-DB DDL과 초기 명단은 `supabase/migrations/20261015000000_kareer_study.sql`에
-참조본으로 기록한다. Dashboard 수동 구성을 완료한 뒤 확인한다.
-남은 운영 설정은 배포 환경과 Dashboard schema 확인이다.
-월별 변경·주말·이미지 정책과 Next.js·CSS Modules 사용은 확정했다.
+남은 작업은 Vercel의 서버 secret 등록과 production 배포다. DB 동시 요청, 실제 파일의
+Supabase 저장, 실기기에서 홈 화면 설치는 아직 검증하지 않았다.

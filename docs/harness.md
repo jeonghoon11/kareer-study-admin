@@ -30,7 +30,10 @@
 - 문서 변경은 로컬 링크·스킬 참조·TOML 구문·도메인 잔재를 확인한다.
 - 역할 파일은 저장소의 지침 자산이다. 현재 세션에 custom agent가 자동 등록되었다고
   간주하지 않으며 실제 런타임 로딩은 별도 확인이 필요하다.
-- 이식한 web-design-guidelines와 seed-design의 외부 최신 문서는 아직 조회하지 않았다.
+- web-design-guidelines의 최신 체크리스트를 조회해 화면의 시맨틱 구조·키보드·대비·모바일 흐름을 확인했다.
+- SEED Design은 참고 자산만 유지하며 제품 패키지로 도입하지 않았다.
 - 자동 context 잔량 감지·자동 새 대화·자동 배포는 구성하지 않았다.
 - 작업 재개 정보는 docs/exec-plans/active, 완료 기록은 completed에 작성한다.
-- 문서와 스킬만 존재하는 단계이므로 앱 실행·타입 검사·빌드·DB 통합 검증은 아직 없다.
+- 앱의 typecheck·lint·production build와 API 모킹 Playwright E2E를 실행했다.
+- Supabase Dashboard에서 수동 구성 객체·초기 데이터·익명 읽기 및 쓰기 권한을 확인했다.
+- Vercel project와 공개 환경변수는 준비했다. 서버 secret 등록과 production 배포는 남아 있다.

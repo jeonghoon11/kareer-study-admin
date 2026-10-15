@@ -1,8 +1,8 @@
 # React와 Next.js 작업 기준
 
-Next.js 사용은 [tech-spec.md](tech-spec.md)에서 확정했다. 아직 앱 구현 전이므로
-이 문서의 경로나 API가 이미 구현되어 있다고 간주하지 않는다. 실제 버전의 API 계약은
-도입 시 공식 문서나 설치된 코드로 확인한다.
+앱은 Next.js 16.4.1, React 19.3.0, TypeScript, App Router로 구현했다.
+현재 경로와 서버 API는 소스 코드에 반영되어 있다. 프레임워크 동작은 설치된 버전의
+공식 문서와 `node_modules/next/dist/docs/`를 기준으로 확인한다.
 
 ## 렌더링과 상태
 

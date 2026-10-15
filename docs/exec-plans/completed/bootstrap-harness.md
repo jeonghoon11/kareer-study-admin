@@ -1,5 +1,7 @@
 # 초기 기술 명세와 하네스
 
+이 기록은 하네스 초기 작업 당시의 상태다. 현재 구현·검증 상태는 [기술 명세](../../tech-spec.md)를 따른다.
+
 - status: completed
 - branch: chore/bootstrap-harness
 - worktree: /Users/jangjeonghoon/git/Kareer/kareer-study-admin
