@@ -259,7 +259,7 @@
   color: var(--blue);
 }
 
-.studyButton {
+.clickableStatus {
   max-width: 100%;
   border: 0;
   cursor: pointer;

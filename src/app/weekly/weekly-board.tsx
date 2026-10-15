@@ -15,6 +15,10 @@ import styles from "./weekly-board.module.css";
 
 const WEEKDAY_NAMES = ["월", "화", "수", "목", "금", "토", "일"];
 
+type CheckinDetails =
+  | { kind: "wake"; memberName: string; date: string; recordedAt: string | null; isLate: boolean }
+  | { kind: "study"; memberName: string; date: string; submittedAt: string; imageUrl: string | null };
+
 function fineStatusLabel(status: WeekFineStatus): string {
   if (status === "final") return "확정";
   if (status === "provisional") return "예상";
@@ -50,21 +54,38 @@ function StatusText({ children, tone }: { children: ReactNode; tone: string }) {
   );
 }
 
-function WakeStatus({ day, isToday, isFuture, isBeforeJoin }: { day: WeekDay; isToday: boolean; isFuture: boolean; isBeforeJoin: boolean }) {
+function WakeStatus({ day, memberName, isToday, isFuture, isBeforeJoin, onOpen }: {
+  day: WeekDay;
+  memberName: string;
+  isToday: boolean;
+  isFuture: boolean;
+  isBeforeJoin: boolean;
+  onOpen: (details: CheckinDetails) => void;
+}) {
   if (isBeforeJoin) return <span className={styles.notApplicable}>기상 · 대상 아님</span>;
   if (isFuture) return <span className={styles.future}>기상 · —</span>;
-  if (isToday && !day.wakeCheckin) return <span className={styles.pending}>기상 · 진행 중</span>;
-  if (!day.wakeCheckin) return <StatusText tone="missing">기상 · 미인증</StatusText>;
+  const checkin = day.wakeCheckin;
+  if (isToday && !checkin) return <span className={styles.pending}>기상 · 진행 중</span>;
+  if (!checkin) return <StatusText tone="missing">기상 · 미인증</StatusText>;
 
-  const status = day.wakeCheckin.isLate ? "지각" : "인증";
-  const tone = day.wakeCheckin.isLate ? "late" : "complete";
-  const recordedTime = day.wakeCheckin.recordedAt
-    ? `${formatKoreanTime(day.wakeCheckin.recordedAt)} · `
-    : "";
+  const status = checkin.isLate ? "지각" : "인증";
+  const tone = checkin.isLate ? "late" : "complete";
   return (
-    <StatusText tone={tone}>
-      기상 · {recordedTime}{status}
-    </StatusText>
+    <button
+      className={`${styles.status} ${styles[tone]} ${styles.clickableStatus}`}
+      onClick={() => onOpen({
+        kind: "wake",
+        memberName,
+        date: day.date,
+        recordedAt: checkin.recordedAt,
+        isLate: checkin.isLate,
+      })}
+      type="button"
+      aria-label={`${memberName} 님, ${formatKoreanDate(day.date)} 기상 ${status} 시간 보기`}
+    >
+      <img className={styles.statusIcon} src="/icons/kareer-check.svg" alt="" />
+      기상 · {status}
+    </button>
   );
 }
 
@@ -81,34 +102,40 @@ function StudyStatus({
   isToday: boolean;
   isFuture: boolean;
   isBeforeJoin: boolean;
-  onOpen: (memberName: string, date: string, imageUrl: string) => void;
+  onOpen: (details: CheckinDetails) => void;
 }) {
   if (isBeforeJoin) return <span className={styles.notApplicable}>취준 · 대상 아님</span>;
   if (isFuture) return <span className={styles.future}>취준 · —</span>;
-  if (isToday && !day.studyCheckin) return <span className={styles.pending}>취준 · 진행 중</span>;
-  if (!day.studyCheckin) return <StatusText tone="missing">취준 · 미인증</StatusText>;
+  const checkin = day.studyCheckin;
+  if (isToday && !checkin) return <span className={styles.pending}>취준 · 진행 중</span>;
+  if (!checkin) return <StatusText tone="missing">취준 · 미인증</StatusText>;
 
-  const imageUrl = day.studyCheckin.imageUrl;
-  if (!imageUrl) return <StatusText tone="complete">취준 · 인증</StatusText>;
+  const imageUrl = checkin.imageUrl;
 
   return (
     <button
-      className={`${styles.status} ${styles.study} ${styles.studyButton}`}
-      onClick={() => onOpen(memberName, day.date, imageUrl)}
+      className={`${styles.status} ${styles.study} ${styles.clickableStatus}`}
+      onClick={() => onOpen({
+        kind: "study",
+        memberName,
+        date: day.date,
+        submittedAt: checkin.submittedAt,
+        imageUrl,
+      })}
       type="button"
-      aria-label={`${memberName} 님, ${formatKoreanDate(day.date)} 취준 인증 이미지 보기`}
+      aria-label={`${memberName} 님, ${formatKoreanDate(day.date)} 취준 인증 시간${imageUrl ? "과 이미지" : ""} 보기`}
     >
       <img className={styles.statusIcon} src="/icons/kareer-check.svg" alt="" />
-      취준 · 인증 · 이미지 보기
+      <span>{imageUrl ? <>취준 · 인증<br />이미지 보기</> : "취준 · 인증"}</span>
     </button>
   );
 }
 
-function ProofDialog({
-  proof,
+function CheckinDialog({
+  details,
   onClose,
 }: {
-  proof: { memberName: string; date: string; imageUrl: string } | null;
+  details: CheckinDetails | null;
   onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -116,9 +143,9 @@ function ProofDialog({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (proof && !dialog.open) dialog.showModal();
-    if (!proof && dialog.open) dialog.close();
-  }, [proof]);
+    if (details && !dialog.open) dialog.showModal();
+    if (!details && dialog.open) dialog.close();
+  }, [details]);
 
   return (
     <dialog
@@ -128,20 +155,33 @@ function ProofDialog({
       onClick={(event) => {
         if (event.target === dialogRef.current) dialogRef.current?.close();
       }}
-      aria-labelledby="proof-title"
+      aria-labelledby="checkin-title"
     >
-      {proof && (
+      {details && (
         <div className={styles.dialogContent}>
           <div className={styles.dialogHeader}>
             <div>
-              <p className={styles.eyebrow}>취준 인증 이미지</p>
-              <h2 id="proof-title">{proof.memberName} · {formatKoreanDate(proof.date)}</h2>
+              <p className={styles.eyebrow}>{details.kind === "wake" ? "기상 인증" : "취준 인증"}</p>
+              <h2 id="checkin-title">{details.memberName} · {formatKoreanDate(details.date)}</h2>
             </div>
             <button className={styles.closeButton} type="button" onClick={() => dialogRef.current?.close()}>
               닫기
             </button>
           </div>
-          <img className={styles.proofImage} src={proof.imageUrl} alt={`${proof.memberName} 님의 취준 인증 이미지`} />
+          {details.kind === "wake" ? (
+            <p className={styles.weekRange}>
+              {details.recordedAt
+                ? `${formatKoreanTime(details.recordedAt)}에 기상 인증을 ${details.isLate ? "지각 처리" : "완료"}했어요.`
+                : "기상 인증 시간을 확인할 수 없어요."}
+            </p>
+          ) : (
+            <>
+              <p className={styles.weekRange}>인증 시간 · {formatKoreanTime(details.submittedAt)}</p>
+              {details.imageUrl && (
+                <img className={styles.proofImage} src={details.imageUrl} alt={`${details.memberName} 님의 취준 인증 이미지`} />
+              )}
+            </>
+          )}
         </div>
       )}
     </dialog>
@@ -155,7 +195,7 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
   const [error, setError] = useState("");
   const [retryCount, setRetryCount] = useState(0);
   const [focusRefresh, setFocusRefresh] = useState(0);
-  const [proof, setProof] = useState<{ memberName: string; date: string; imageUrl: string } | null>(null);
+  const [checkinDetails, setCheckinDetails] = useState<CheckinDetails | null>(null);
   const [targetSaving, setTargetSaving] = useState(false);
   const [targetSaveError, setTargetSaveError] = useState("");
 
@@ -339,14 +379,21 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
                           <td className={date === today ? styles.todayColumn : ""} key={date}>
                             {day ? (
                               <div className={styles.dayStatus}>
-                                <WakeStatus day={day} isToday={isToday} isFuture={isFuture} isBeforeJoin={isBeforeJoin} />
+                                <WakeStatus
+                                  day={day}
+                                  memberName={member.name}
+                                  isToday={isToday}
+                                  isFuture={isFuture}
+                                  isBeforeJoin={isBeforeJoin}
+                                  onOpen={setCheckinDetails}
+                                />
                                 <StudyStatus
                                   day={day}
                                   memberName={member.name}
                                   isToday={isToday}
                                   isFuture={isFuture}
                                   isBeforeJoin={isBeforeJoin}
-                                  onOpen={(memberName, imageDate, imageUrl) => setProof({ memberName, date: imageDate, imageUrl })}
+                                  onOpen={setCheckinDetails}
                                 />
                               </div>
                             ) : loading ? (
@@ -382,7 +429,7 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
         {loading && <p className={styles.loadingMessage} role="status">주간 현황을 불러오고 있어요.</p>}
       </section>
 
-      <ProofDialog proof={proof} onClose={() => setProof(null)} />
+      <CheckinDialog details={checkinDetails} onClose={() => setCheckinDetails(null)} />
     </main>
   );
 }
