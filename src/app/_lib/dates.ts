@@ -64,3 +64,13 @@ export function millisecondsUntilKoreanMidnight(serverNow: string): number {
   const tomorrow = shiftDate(koreanDate(serverTime), 1);
   return Math.max(0, new Date(`${tomorrow}T00:00:00+09:00`).getTime() - serverTime.getTime());
 }
+
+export function estimateServerNow(serverNow: string, dataUpdatedAt: number): Date {
+  const elapsed = Math.max(0, Date.now() - dataUpdatedAt);
+  return new Date(new Date(serverNow).getTime() + elapsed);
+}
+
+export function millisecondsUntilCachedServerMidnight(serverNow: string, dataUpdatedAt: number): number {
+  const elapsed = Math.max(0, Date.now() - dataUpdatedAt);
+  return Math.max(0, millisecondsUntilKoreanMidnight(serverNow) - elapsed);
+}

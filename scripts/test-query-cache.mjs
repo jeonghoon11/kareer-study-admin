@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {readFile} from 'node:fs/promises';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+const root = fileURLToPath(new URL('../', import.meta.url)).replace(/\/$/, '');
+const require = createRequire(`${root}/package.json`);
+const ts = require('typescript');
+const {QueryClient} = require('@tanstack/react-query');
+let source = ts.transpileModule(await readFile(`${root}/src/app/_lib/query-cache.ts`, 'utf8'), {compilerOptions: {module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022}}).outputText;
+source = source.replace('"./query-keys"', JSON.stringify(pathToFileURL(`${root}/src/app/_lib/query-keys.ts`).href));
+const {updateWakeCaches, updateStudyCaches, updateDeadlineCaches, updateWeeklyTargetCache} = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+const {estimateServerNow, millisecondsUntilCachedServerMidnight} = await import(pathToFileURL(`${root}/src/app/_lib/dates.ts`).href);
+const {queryKeys} = await import(pathToFileURL(`${root}/src/app/_lib/query-keys.ts`).href);
+const originalNow = Date.now;
+let timestamp = Date.parse('2026-10-15T09:00:00Z');
+Date.now = () => timestamp;
+const client = new QueryClient({defaultOptions: {queries: {gcTime: Infinity, retry: false}}});
+const date = '2026-10-15', id = 'member-a';
+const makeWeek = (startDate, endDate, day) => ({startDate, endDate, serverNow: '2026-10-15T09:00:00Z', successTarget: 5, members: [{id, name: '윤서', days: [{date: day, wakeDeadline: '08:00', wakeCheckin: null, studyCheckin: null}]}]});
+try {
+  client.setQueryData(queryKeys.week('2026-10-12'), makeWeek('2026-10-12', '2026-10-18', date));
+  client.setQueryData(queryKeys.week('2026-10-05'), makeWeek('2026-10-05', '2026-10-11', '2026-10-05'));
+  client.setQueryData(queryKeys.today(id, date), {date, serverNow: '2026-10-15T09:00:00Z', member: {id, wakeDeadline: '08:00'}, wakeCheckin: null, studyCheckin: null});
+  const previousTimestamp = client.getQueryState(queryKeys.week('2026-10-05')).dataUpdatedAt;
+  timestamp += 2 * 3600_000;
+  updateWakeCaches(client, id, date, {date, serverNow: '2026-10-15T00:00:00Z', checkin: {recordedAt: '2026-10-15T00:00:00Z', deadlineTime: '08:00', isLate: false}});
+  assert.equal(client.getQueryState(queryKeys.week('2026-10-05')).dataUpdatedAt, previousTimestamp, 'Unrelated week age must stay unchanged');
+  assert.equal(client.getQueryData(queryKeys.today(id, date)).serverNow, '2026-10-15T11:00:00.000Z', 'Idempotent wake timestamp must not rewind clock');
+  assert.ok(client.getQueryData(queryKeys.week('2026-10-12')).members[0].days[0].wakeCheckin);
+  const targetTimestamp = client.getQueryState(queryKeys.week('2026-10-12')).dataUpdatedAt;
+  timestamp += 1000;
+  updateWeeklyTargetCache(client, '2026-10-12', 3);
+  assert.equal(client.getQueryData(queryKeys.week('2026-10-12')).successTarget, 3);
+  assert.equal(client.getQueryState(queryKeys.week('2026-10-12')).dataUpdatedAt, targetTimestamp, 'Target update must preserve clock age');
+  updateStudyCaches(client, id, date, {date, serverNow: new Date(timestamp).toISOString(), checkin: {imageUrl: '/app-icon.svg', submittedAt: new Date(timestamp).toISOString(), updatedAt: new Date(timestamp).toISOString(), version: 1}});
+  assert.ok(client.getQueryData(queryKeys.today(id, date)).studyCheckin);
+  updateDeadlineCaches(client, id, date, {date, serverNow: new Date(timestamp).toISOString(), deadline: {currentTime: '08:00', nextTime: '08:15', effectiveFrom: date, canChange: false, changedThisMonth: true}});
+  assert.equal(client.getQueryData(queryKeys.today(id, date)).member.nextWakeDeadline, '08:15');
+  assert.equal(client.getQueryData(queryKeys.week('2026-10-12')).members[0].days[0].wakeDeadline, '08:15');
+  assert.equal(client.getQueryState(queryKeys.week('2026-10-05')).dataUpdatedAt, previousTimestamp);
+  assert.equal(millisecondsUntilCachedServerMidnight('2026-10-15T14:59:59Z', timestamp - 2000), 0, 'Cached midnight delay must subtract elapsed time');
+  assert.equal(estimateServerNow('2026-10-15T14:59:59Z', timestamp - 2000).toISOString(), '2026-10-15T15:00:01.000Z');
+  console.log('PASS: mutation cache updates, unrelated clock preservation, target clock age, old idempotent timestamp, elapsed midnight');
+} finally {
+  Date.now = originalNow;
+  client.clear();
+}

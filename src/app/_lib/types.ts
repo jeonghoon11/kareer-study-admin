@@ -34,6 +34,14 @@ export type WeekMember = {
   days: WeekDay[];
 };
 
+export type Member = Pick<WeekMember, "id" | "name" | "displayOrder" | "joinedOn">;
+
+export type MembersResponse = {
+  date: string;
+  serverNow: string;
+  members: Member[];
+};
+
 export type WeekResponse = {
   startDate: string;
   endDate: string;

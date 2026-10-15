@@ -118,6 +118,15 @@
   font-size: 13px;
 }
 
+.refreshWarning {
+  margin: 0;
+  padding: 10px 18px;
+  border-top: 1px solid #f0d7a8;
+  background: #fff8eb;
+  color: #704310;
+  font-size: 13px;
+}
+
 .tableScroll {
   overflow: auto;
   overscroll-behavior-x: contain;

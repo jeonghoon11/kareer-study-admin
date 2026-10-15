@@ -25,20 +25,22 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     const { id: memberId } = await context.params;
     if (!isUuid(memberId)) fail("INVALID_INPUT");
 
-    const memberRows = await supabaseSelect<MemberRow[]>("members", new URLSearchParams({
-      select: "id,name",
-      id: `eq.${memberId}`,
-      is_active: "eq.true",
-      limit: "1",
-    }));
+    const [memberRows, deadlineStatusResult] = await Promise.all([
+      supabaseSelect<MemberRow[]>("members", new URLSearchParams({
+        select: "id,name",
+        id: `eq.${memberId}`,
+        is_active: "eq.true",
+        limit: "1",
+      })),
+      supabaseRpc<DeadlineStatus | DeadlineStatus[]>(
+        "get_member_deadline_status",
+        { p_member_id: memberId },
+        "secret",
+      ),
+    ]);
     const member = first(memberRows);
     if (!member) fail("MEMBER_NOT_ACTIVE");
 
-    const deadlineStatusResult = await supabaseRpc<DeadlineStatus | DeadlineStatus[]>(
-      "get_member_deadline_status",
-      { p_member_id: memberId },
-      "secret",
-    );
     const deadlineStatus = Array.isArray(deadlineStatusResult) ? deadlineStatusResult[0] : deadlineStatusResult;
     if (!deadlineStatus) fail("SAVE_FAILED");
 

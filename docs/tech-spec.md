@@ -210,8 +210,10 @@ Supabase Storage: 취준 인증 이미지
 - 날짜만 받은 과거 인증의 시각·이미지는 비워 둘 수 있으며 완료 계산은 해당 날짜 기록 행의 존재를 기준으로 한다.
 - 날짜, 최초 기록, 월별 횟수, 과거 기록 보존은 DB 함수와 constraint가 보장한다.
 - Supabase Auth와 로그인용 cookie·Proxy는 도입하지 않는다.
-- 프런트엔드 데이터는 서버 조회 결과와 폼 상태만으로 시작하고 전역 상태 관리나
-  React Query는 추가 요구가 생길 때 검토한다.
+- 브라우저 조회는 TanStack React Query의 메모리 캐시를 사용한다. 주간·명단·참여자/날짜 query key,
+  기본 staleTime 30초와 gcTime 30분으로 페이지 이동 때 캐시를 재사용하며 새로고침·앱 재시작에는
+  저장하지 않는다. mutation은 관련 오늘·주간 캐시를 갱신하거나 무효화하고, KST 자정 경계를
+  서버 시각과 캐시 경과시간으로 보정한다.
 - Vercel production에 `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`를
   등록했다. secret 값은 문서나 클라이언트에 기록하지 않는다.
 

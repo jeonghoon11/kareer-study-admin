@@ -3,10 +3,14 @@
 
 import Link from "next/link";
 import { ActionButton } from "@seed-design/react";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { errorMessage, requestJson } from "../_lib/api";
-import { formatKoreanDate, formatKoreanTime, formatTime, millisecondsUntilKoreanMidnight } from "../_lib/dates";
-import type { DeadlineResponse, StudyCheckin, TodayResponse, WakeCheckin, WeekResponse, WeekMember } from "../_lib/types";
+import { estimateServerNow, formatKoreanDate, formatKoreanTime, formatTime, koreanDate, millisecondsUntilCachedServerMidnight } from "../_lib/dates";
+import { updateDeadlineCaches, updateStudyCaches, updateWakeCaches } from "../_lib/query-cache";
+import { queryKeys } from "../_lib/query-keys";
+import { QUERY_STALE_TIME } from "../_lib/query-config";
+import type { DeadlineResponse, MembersResponse, StudyCheckin, TodayResponse, WakeCheckin, WeekResponse } from "../_lib/types";
 import styles from "./certification-form.module.css";
 
 const MAX_IMAGE_SIZE = 3 * 1024 * 1024;
@@ -76,65 +80,160 @@ function jsonPost(body: Record<string, string>): RequestInit {
   return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
 }
 
+async function cancelMemberReadQueries(queryClient: QueryClient, memberId: string) {
+  await Promise.all([
+    queryClient.cancelQueries({ queryKey: ["today", memberId] }),
+    queryClient.cancelQueries({ queryKey: queryKeys.weeks }),
+  ]);
+}
+
 export function CertificationForm({ initialWeekStart, initialDate }: { initialWeekStart: string; initialDate: string }) {
-  const [members, setMembers] = useState<WeekMember[] | null>(null);
-  const [memberListError, setMemberListError] = useState("");
+  const queryClient = useQueryClient();
   const [selectedMemberId, setSelectedMemberId] = useState("");
-  const [today, setToday] = useState<TodayResponse | null>(null);
-  const [todayError, setTodayError] = useState("");
-  const [todayRefreshCount, setTodayRefreshCount] = useState(0);
-  const [wakePending, setWakePending] = useState(false);
-  const [wakeError, setWakeError] = useState("");
+  const [activeDate, setActiveDate] = useState(initialDate);
   const [studyFile, setStudyFile] = useState<File | null>(null);
   const [studyPreviewUrl, setStudyPreviewUrl] = useState("");
-  const [studyPending, setStudyPending] = useState(false);
   const [imageProcessing, setImageProcessing] = useState(false);
-  const [studyError, setStudyError] = useState("");
+  const [studyFileError, setStudyFileError] = useState("");
   const [deadlineInput, setDeadlineInput] = useState("");
-  const [deadlinePending, setDeadlinePending] = useState(false);
-  const [deadlineError, setDeadlineError] = useState("");
   const selectionVersion = useRef(0);
   const imageSelectionVersion = useRef(0);
   const previewUrlRef = useRef("");
-  const serverNow = today?.serverNow;
+  const membersQuery = useQuery({
+    queryKey: queryKeys.members,
+    queryFn: async ({ signal }): Promise<MembersResponse> => {
+      const cachedWeekQuery = queryClient.getQueryCache().find({
+        queryKey: queryKeys.week(initialWeekStart),
+        exact: true,
+      });
+      const cachedWeek = cachedWeekQuery?.state.data as WeekResponse | undefined;
+      const cacheAge = cachedWeekQuery ? Date.now() - cachedWeekQuery.state.dataUpdatedAt : Number.POSITIVE_INFINITY;
+      const canReuseWeek = cachedWeek && cachedWeekQuery && !cachedWeekQuery.state.isInvalidated && cacheAge <= QUERY_STALE_TIME;
+
+      if (canReuseWeek) {
+        const serverNow = estimateServerNow(cachedWeek.serverNow, cachedWeekQuery.state.dataUpdatedAt);
+        return {
+          date: koreanDate(serverNow),
+          serverNow: serverNow.toISOString(),
+          members: cachedWeek.members.map((member) => ({
+            id: member.id,
+            name: member.name,
+            displayOrder: member.displayOrder,
+            joinedOn: member.joinedOn,
+          })),
+        };
+      }
+
+      return requestJson<MembersResponse>("/api/members", { signal });
+    },
+  });
+  const members = membersQuery.data?.members;
+  const selectedMember = members?.find((member) => member.id === selectedMemberId) ?? null;
+  const todayQuery = useQuery({
+    queryKey: queryKeys.today(selectedMemberId, activeDate),
+    enabled: Boolean(selectedMember),
+    queryFn: ({ signal }) => requestJson<TodayResponse>(
+      `/api/members/${encodeURIComponent(selectedMemberId)}/today`,
+      { signal },
+    ),
+  });
+  const today = todayQuery.data;
+  const refetchMembers = membersQuery.refetch;
+  const refetchToday = todayQuery.refetch;
+  const readyToday = selectedMember && today?.member.id === selectedMember.id && today.date === activeDate ? today : null;
+
+  const wakeMutation = useMutation({
+    mutationFn: ({ memberId }: { memberId: string; date: string; selectionVersion: number }) =>
+      requestJson<{ date: string; serverNow: string; checkin: WakeCheckin }>(
+        "/api/wake-checkins",
+        jsonPost({ memberId }),
+      ),
+    onSuccess: async (response, variables) => {
+      await cancelMemberReadQueries(queryClient, variables.memberId);
+      updateWakeCaches(queryClient, variables.memberId, variables.date, response);
+      if (variables.selectionVersion === selectionVersion.current) setActiveDate(response.date);
+    },
+  });
+  const studyMutation = useMutation({
+    mutationFn: ({ memberId, file, expectedVersion, requestId }: {
+      memberId: string;
+      date: string;
+      file: File;
+      expectedVersion?: number;
+      requestId: string;
+      selectionVersion: number;
+    }) => {
+      const formData = new FormData();
+      formData.set("memberId", memberId);
+      formData.set("requestId", requestId);
+      if (expectedVersion !== undefined) formData.set("expectedVersion", String(expectedVersion));
+      formData.set("file", file);
+      return requestJson<{ date: string; serverNow: string; checkin: StudyCheckin }>(
+        "/api/study-checkins",
+        { method: "POST", body: formData },
+      );
+    },
+    onSuccess: async (response, variables) => {
+      await cancelMemberReadQueries(queryClient, variables.memberId);
+      updateStudyCaches(queryClient, variables.memberId, variables.date, response);
+      if (variables.selectionVersion !== selectionVersion.current) return;
+      setActiveDate(response.date);
+      setSelectedStudyFile(null);
+      setStudyFileError("");
+    },
+  });
+  const deadlineMutation = useMutation({
+    mutationFn: ({ memberId, deadlineTime }: {
+      memberId: string;
+      date: string;
+      deadlineTime: string;
+      selectionVersion: number;
+    }) => requestJson<DeadlineResponse>(
+      "/api/wake-deadlines",
+      jsonPost({ memberId, deadlineTime }),
+    ),
+    onSuccess: async (response, variables) => {
+      await cancelMemberReadQueries(queryClient, variables.memberId);
+      updateDeadlineCaches(queryClient, variables.memberId, variables.date, response);
+      if (variables.selectionVersion === selectionVersion.current) {
+        setActiveDate(response.date);
+        setDeadlineInput(formatTime(response.deadline.nextTime || response.deadline.currentTime));
+      }
+    },
+  });
+
+  const dateSource = today ?? membersQuery.data;
+  const dateSourceUpdatedAt = today ? todayQuery.dataUpdatedAt : membersQuery.dataUpdatedAt;
+  const estimatedServerNow = dateSource ? estimateServerNow(dateSource.serverNow, dateSourceUpdatedAt) : null;
+  const effectiveDate = estimatedServerNow ? koreanDate(estimatedServerNow) : activeDate;
+  const memberListError = !members && membersQuery.isError ? errorMessage(membersQuery.error) : "";
+  const memberListRefreshError = members && membersQuery.isError ? errorMessage(membersQuery.error) : "";
+  const todayError = selectedMember && todayQuery.isError && !readyToday ? errorMessage(todayQuery.error) : "";
+  const todayRefreshError = selectedMember && todayQuery.isError && readyToday ? errorMessage(todayQuery.error) : "";
+  const todayLoading = Boolean(selectedMember && !readyToday && todayQuery.isPending);
+  const wakePending = wakeMutation.isPending && wakeMutation.variables?.selectionVersion === selectionVersion.current;
+  const wakeError = wakeMutation.isError && wakeMutation.variables?.selectionVersion === selectionVersion.current
+    ? errorMessage(wakeMutation.error)
+    : "";
+  const studyPending = studyMutation.isPending && studyMutation.variables?.selectionVersion === selectionVersion.current;
+  const studyMutationError = studyMutation.isError && studyMutation.variables?.selectionVersion === selectionVersion.current
+    ? errorMessage(studyMutation.error)
+    : "";
+  const studyError = studyFileError || studyMutationError;
+  const deadlinePending = deadlineMutation.isPending && deadlineMutation.variables?.selectionVersion === selectionVersion.current;
+  const deadlineError = deadlineMutation.isError && deadlineMutation.variables?.selectionVersion === selectionVersion.current
+    ? errorMessage(deadlineMutation.error)
+    : "";
 
   useEffect(() => {
-    let canceled = false;
-    let savedId = "";
     try {
-      savedId = window.localStorage.getItem("kareer-study-member-id") ?? "";
+      // The selection is intentionally restored after hydration to keep server and client markup identical.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setSelectedMemberId(window.localStorage.getItem("kareer-study-member-id") ?? "");
     } catch {
       // Name selection still works for this visit when localStorage is unavailable.
     }
-    void requestJson<WeekResponse>(`/api/weeks?start=${initialWeekStart}`)
-      .then((response) => {
-        if (canceled) return;
-        setMembers(response.members);
-        if (savedId && response.members.some((member) => member.id === savedId)) {
-          setSelectedMemberId(savedId);
-        }
-      })
-      .catch((error) => {
-        if (!canceled) setMemberListError(errorMessage(error));
-      });
-    return () => { canceled = true; };
-  }, [initialWeekStart]);
-
-  useEffect(() => {
-    if (!selectedMemberId) return;
-    const controller = new AbortController();
-    void requestJson<TodayResponse>(`/api/members/${encodeURIComponent(selectedMemberId)}/today`, {
-      signal: controller.signal,
-    })
-      .then((response) => {
-        setToday(response);
-        setDeadlineInput(formatTime(response.member.wakeDeadline));
-      })
-      .catch((error) => {
-        if (!controller.signal.aborted) setTodayError(errorMessage(error));
-      });
-    return () => controller.abort();
-  }, [selectedMemberId, todayRefreshCount]);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -143,52 +242,52 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
   }, []);
 
   useEffect(() => {
-    if (!selectedMemberId) return;
-    const controller = new AbortController();
-    const refreshOnFocus = () => {
-      if (document.visibilityState !== "visible") return;
-      const requestVersion = selectionVersion.current;
-      void requestJson<TodayResponse>(`/api/members/${encodeURIComponent(selectedMemberId)}/today`, {
-        signal: controller.signal,
-      })
-        .then((response) => {
-          if (selectionVersion.current !== requestVersion) return;
-          setToday(response);
-          setDeadlineInput(formatTime(response.member.wakeDeadline));
-        })
-        .catch((error) => {
-          if (!controller.signal.aborted && selectionVersion.current === requestVersion) {
-            setTodayError(errorMessage(error));
-          }
-        });
-    };
-    document.addEventListener("visibilitychange", refreshOnFocus);
-    return () => {
-      document.removeEventListener("visibilitychange", refreshOnFocus);
-      controller.abort();
-    };
-  }, [selectedMemberId]);
+    if (!members || !selectedMemberId || members.some((member) => member.id === selectedMemberId)) return;
+    selectionVersion.current += 1;
+    imageSelectionVersion.current += 1;
+    // Clear a selection that is no longer present in the server roster.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSelectedMemberId("");
+    setSelectedStudyFile(null);
+    setStudyFileError("");
+    try {
+      window.localStorage.removeItem("kareer-study-member-id");
+    } catch {
+      // The stale saved selection is ignored when storage is unavailable.
+    }
+  }, [members, selectedMemberId]);
 
   useEffect(() => {
-    if (!serverNow || !selectedMemberId) return;
-    const requestVersion = selectionVersion.current;
+    if (!estimatedServerNow || !dateSource) return;
     const timer = window.setTimeout(() => {
-      void requestJson<TodayResponse>(`/api/members/${encodeURIComponent(selectedMemberId)}/today`)
-        .then((response) => {
-          if (selectionVersion.current !== requestVersion) return;
-          setToday(response);
-          setDeadlineInput(formatTime(response.member.wakeDeadline));
-        })
-        .catch((error) => {
-          if (selectionVersion.current === requestVersion) setTodayError(errorMessage(error));
-        });
-    }, millisecondsUntilKoreanMidnight(serverNow));
+      void refetchMembers();
+      if (selectedMember) void refetchToday();
+    }, millisecondsUntilCachedServerMidnight(dateSource.serverNow, dateSourceUpdatedAt) + 100);
     return () => window.clearTimeout(timer);
-  }, [selectedMemberId, serverNow]);
+  }, [dateSource, dateSourceUpdatedAt, estimatedServerNow, refetchMembers, refetchToday, selectedMember]);
 
-  const selectedMember = members?.find((member) => member.id === selectedMemberId) ?? null;
-  const readyToday = selectedMember && today?.member.id === selectedMember.id ? today : null;
-  const todayLoading = Boolean(selectedMember && !readyToday && !todayError);
+  useEffect(() => {
+    if (!effectiveDate || effectiveDate === activeDate) return;
+    selectionVersion.current += 1;
+    // Follow the server's KST date after midnight and discard the previous date's form state.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setActiveDate(effectiveDate);
+    setDeadlineInput("");
+    setSelectedStudyFile(null);
+    setStudyFileError("");
+    imageSelectionVersion.current += 1;
+    setImageProcessing(false);
+    wakeMutation.reset();
+    studyMutation.reset();
+    deadlineMutation.reset();
+  }, [activeDate, deadlineMutation, effectiveDate, studyMutation, wakeMutation]);
+
+  useEffect(() => {
+    if (!readyToday) return;
+    // Synchronize the editable field with the newly selected member/day record.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDeadlineInput(formatTime(readyToday.member.nextWakeDeadline || readyToday.member.wakeDeadline));
+  }, [readyToday]);
 
   function setSelectedStudyFile(file: File | null) {
     if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
@@ -201,16 +300,13 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
     selectionVersion.current += 1;
     imageSelectionVersion.current += 1;
     setSelectedMemberId(memberId);
-    setToday(null);
-    setTodayError("");
-    setWakeError("");
-    setStudyError("");
-    setDeadlineError("");
     setSelectedStudyFile(null);
-    setWakePending(false);
-    setStudyPending(false);
+    setStudyFileError("");
     setImageProcessing(false);
-    setDeadlinePending(false);
+    setDeadlineInput("");
+    wakeMutation.reset();
+    studyMutation.reset();
+    deadlineMutation.reset();
     try {
       if (memberId) window.localStorage.setItem("kareer-study-member-id", memberId);
       else window.localStorage.removeItem("kareer-study-member-id");
@@ -219,34 +315,18 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
     }
   }
 
-  async function submitWakeCheckin() {
-    if (!selectedMember || !today || wakePending) return;
-    const memberId = selectedMember.id;
-    const requestVersion = selectionVersion.current;
-    setWakePending(true);
-    setWakeError("");
-    try {
-      const response = await requestJson<{ date: string; serverNow: string; checkin: WakeCheckin }>(
-        "/api/wake-checkins",
-        jsonPost({ memberId }),
-      );
-      if (selectionVersion.current !== requestVersion) return;
-      setToday((current) => current && {
-        ...current,
-        date: response.date,
-        serverNow: response.serverNow,
-        wakeCheckin: response.checkin,
-      });
-    } catch (error) {
-      if (selectionVersion.current === requestVersion) setWakeError(errorMessage(error));
-    } finally {
-      if (selectionVersion.current === requestVersion) setWakePending(false);
-    }
+  function submitWakeCheckin() {
+    if (!selectedMember || !readyToday || wakePending) return;
+    wakeMutation.mutate({
+      memberId: selectedMember.id,
+      date: activeDate,
+      selectionVersion: selectionVersion.current,
+    });
   }
 
   async function selectImage(file: File | undefined) {
     const fileSelectionVersion = ++imageSelectionVersion.current;
-    setStudyError("");
+    setStudyFileError("");
     setImageProcessing(false);
     if (!file) {
       setSelectedStudyFile(null);
@@ -254,7 +334,7 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
     }
     setSelectedStudyFile(null);
     if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
-      setStudyError("JPG, PNG, WebP 이미지만 올릴 수 있어요.");
+      setStudyFileError("JPG, PNG, WebP 이미지만 올릴 수 있어요.");
       return;
     }
 
@@ -265,75 +345,33 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
       setSelectedStudyFile(webpFile);
     } catch (error) {
       if (imageSelectionVersion.current === fileSelectionVersion) {
-        setStudyError(error instanceof Error ? error.message : "이미지 변환에 실패했어요. 다시 선택해 주세요.");
+        setStudyFileError(error instanceof Error ? error.message : "이미지 변환에 실패했어요. 다시 선택해 주세요.");
       }
     } finally {
       if (imageSelectionVersion.current === fileSelectionVersion) setImageProcessing(false);
     }
   }
 
-  async function submitStudyCheckin() {
-    if (!selectedMember || !today || !studyFile || studyPending || imageProcessing) return;
-    const memberId = selectedMember.id;
-    const requestVersion = selectionVersion.current;
-    const selectedFile = studyFile;
-    setStudyPending(true);
-    setStudyError("");
-    const formData = new FormData();
-    formData.set("memberId", memberId);
-    formData.set("requestId", crypto.randomUUID());
-    if (today.studyCheckin) formData.set("expectedVersion", String(today.studyCheckin.version));
-    formData.set("file", selectedFile);
-    try {
-      const response = await requestJson<{ date: string; serverNow: string; checkin: StudyCheckin }>(
-        "/api/study-checkins",
-        { method: "POST", body: formData },
-      );
-      if (selectionVersion.current !== requestVersion) return;
-      setToday((current) => current && {
-        ...current,
-        date: response.date,
-        serverNow: response.serverNow,
-        studyCheckin: response.checkin,
-      });
-      setSelectedStudyFile(null);
-    } catch (error) {
-      if (selectionVersion.current === requestVersion) setStudyError(errorMessage(error));
-    } finally {
-      if (selectionVersion.current === requestVersion) setStudyPending(false);
-    }
+  function submitStudyCheckin() {
+    if (!selectedMember || !readyToday || !studyFile || studyPending || imageProcessing) return;
+    studyMutation.mutate({
+      memberId: selectedMember.id,
+      date: activeDate,
+      file: studyFile,
+      expectedVersion: readyToday.studyCheckin?.version,
+      requestId: crypto.randomUUID(),
+      selectionVersion: selectionVersion.current,
+    });
   }
 
-  async function submitDeadlineChange() {
-    if (!selectedMember || !today || deadlinePending) return;
-    const memberId = selectedMember.id;
-    const requestVersion = selectionVersion.current;
-    setDeadlinePending(true);
-    setDeadlineError("");
-    try {
-      const response = await requestJson<DeadlineResponse>(
-        "/api/wake-deadlines",
-        jsonPost({ memberId, deadlineTime: deadlineInput }),
-      );
-      if (selectionVersion.current !== requestVersion) return;
-      setToday((current) => current && ({
-        ...current,
-        serverNow: response.serverNow,
-        member: {
-          ...current.member,
-          wakeDeadline: response.deadline.currentTime,
-          nextWakeDeadline: response.deadline.nextTime,
-          effectiveFrom: response.deadline.effectiveFrom,
-          canChangeWakeDeadline: response.deadline.canChange,
-          changedThisMonth: response.deadline.changedThisMonth,
-        },
-      }));
-      setDeadlineInput(formatTime(response.deadline.nextTime || response.deadline.currentTime));
-    } catch (error) {
-      if (selectionVersion.current === requestVersion) setDeadlineError(errorMessage(error));
-    } finally {
-      if (selectionVersion.current === requestVersion) setDeadlinePending(false);
-    }
+  function submitDeadlineChange() {
+    if (!selectedMember || !readyToday || deadlinePending) return;
+    deadlineMutation.mutate({
+      memberId: selectedMember.id,
+      date: activeDate,
+      deadlineTime: deadlineInput,
+      selectionVersion: selectionVersion.current,
+    });
   }
 
   return (
@@ -350,7 +388,7 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
         <p className={styles.eyebrow}>오늘의 기록</p>
         <h1 id="page-title">오늘 인증하기</h1>
         <p className={styles.date}>
-          {readyToday ? formatKoreanDate(readyToday.date) : formatKoreanDate(initialDate)}
+          {formatKoreanDate(readyToday?.date ?? effectiveDate)}
         </p>
       </section>
 
@@ -359,7 +397,7 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
         {memberListError ? (
           <div className={styles.loadError} role="alert">
             <span>참여자 명단을 불러오지 못했어요. {memberListError}</span>
-            <button type="button" onClick={() => window.location.reload()}>다시 시도</button>
+            <button type="button" onClick={() => void membersQuery.refetch()}>다시 시도</button>
           </div>
         ) : (
           <select
@@ -373,19 +411,24 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
           </select>
         )}
       </section>
+      {memberListRefreshError && (
+        <p className={styles.refreshWarning} role="status">
+          명단을 최신 상태로 갱신하지 못해 저장된 명단을 표시하고 있어요. {memberListRefreshError}
+        </p>
+      )}
 
       {selectedMember && todayLoading && <p className={styles.loading} role="status">{selectedMember.name} 님의 오늘 기록을 불러오고 있어요.</p>}
       {selectedMember && todayError && (
         <div className={styles.loadError} role="alert">
           <span>오늘 기록을 불러오지 못했어요. {todayError}</span>
-          <button
-            type="button"
-            onClick={() => {
-              setTodayError("");
-              setTodayRefreshCount((count) => count + 1);
-            }}
-          >다시 시도</button>
+          <button type="button" onClick={() => void todayQuery.refetch()}>다시 시도</button>
         </div>
+      )}
+      {selectedMember && todayRefreshError && (
+        <p className={styles.refreshWarning} role="status">
+          오늘 기록을 갱신하지 못해 저장된 상태를 표시하고 있어요. {todayRefreshError} {" "}
+          <button type="button" onClick={() => void todayQuery.refetch()}>다시 시도</button>
+        </p>
       )}
 
       {!selectedMember && members && (
@@ -445,7 +488,7 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
                     <strong>오늘 취준 인증을 완료했어요.</strong>{" "}
                     <span>이미지는 모든 참여자가 볼 수 있어요. · {formatKoreanTime(readyToday.studyCheckin.submittedAt)}</span>
                   </p>
-                  <img className={styles.savedImage} src={readyToday.studyCheckin.imageUrl} alt={`${readyToday.member.name} 님의 오늘 취준 인증`} />
+                  <img className={styles.savedImage} src={readyToday.studyCheckin.imageUrl} alt={`${readyToday.member.name} 님의 오늘 취준 인증`} loading="lazy" decoding="async" />
                   <label className={styles.fieldLabel} htmlFor="study-image">이미지 바꾸기</label>
                   <input
                     className={styles.fileInput}

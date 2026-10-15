@@ -59,8 +59,12 @@ function koreanWeekStart(date: string): string {
   return shiftDate(date, -daysSinceMonday);
 }
 
-export function calculateWeeklySummary(week: WeeklyData, successTarget = WEEKLY_SUCCESS_TARGET): WeeklySummary {
-  const today = koreanDate(new Date(week.serverNow));
+export function calculateWeeklySummary(
+  week: WeeklyData,
+  successTarget = WEEKLY_SUCCESS_TARGET,
+  serverNow = week.serverNow,
+): WeeklySummary {
+  const today = koreanDate(new Date(serverNow));
   const currentWeekStart = koreanWeekStart(today);
   let status: WeekFineStatus;
   if (week.startDate < currentWeekStart) {

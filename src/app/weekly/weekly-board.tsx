@@ -2,22 +2,28 @@
 /* eslint-disable @next/next/no-img-element -- Public image URLs are supplied by the storage API at runtime. */
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@seed-design/react";
 import { errorMessage, requestJson } from "../_lib/api";
-import { formatKoreanDate, formatKoreanTime, formatKoreanWeekOfMonth, koreanDate, koreanWeekStart, millisecondsUntilKoreanMidnight, shiftDate, weekDates } from "../_lib/dates";
+import { estimateServerNow, formatKoreanDate, formatKoreanWeekOfMonth, koreanDate, koreanWeekStart, millisecondsUntilCachedServerMidnight, shiftDate, weekDates } from "../_lib/dates";
+import { updateWeeklyTargetCache } from "../_lib/query-cache";
+import { queryKeys } from "../_lib/query-keys";
 import type { WeekDay, WeekMember, WeekResponse } from "../_lib/types";
 import { calculateWeeklySummary, CHECKIN_FINE, WEEKLY_SUCCESS_TARGET } from "./weekly-summary";
 import type { WeekFineStatus } from "./weekly-summary";
+import type { CheckinDetails } from "./checkin-dialog";
 import * as summaryStyles from "./weekly-summary.css";
 import styles from "./weekly-board.module.css";
 
 const WEEKDAY_NAMES = ["월", "화", "수", "목", "금", "토", "일"];
 
-type CheckinDetails =
-  | { kind: "wake"; memberName: string; date: string; recordedAt: string | null; isLate: boolean }
-  | { kind: "study"; memberName: string; date: string; submittedAt: string; imageUrl: string | null };
+const CheckinDialog = dynamic(
+  () => import("./checkin-dialog").then((module) => module.CheckinDialog),
+  { loading: () => <p className={styles.loadingMessage} role="status">인증 상세를 여는 중이에요.</p> },
+);
 
 function fineStatusLabel(status: WeekFineStatus): string {
   if (status === "final") return "확정";
@@ -131,152 +137,98 @@ function StudyStatus({
   );
 }
 
-function CheckinDialog({
-  details,
-  onClose,
-}: {
-  details: CheckinDetails | null;
-  onClose: () => void;
-}) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (details && !dialog.open) dialog.showModal();
-    if (!details && dialog.open) dialog.close();
-  }, [details]);
-
-  return (
-    <dialog
-      className={styles.dialog}
-      ref={dialogRef}
-      onClose={onClose}
-      onClick={(event) => {
-        if (event.target === dialogRef.current) dialogRef.current?.close();
-      }}
-      aria-labelledby="checkin-title"
-    >
-      {details && (
-        <div className={styles.dialogContent}>
-          <div className={styles.dialogHeader}>
-            <div>
-              <p className={styles.eyebrow}>{details.kind === "wake" ? "기상 인증" : "취준 인증"}</p>
-              <h2 id="checkin-title">{details.memberName} · {formatKoreanDate(details.date)}</h2>
-            </div>
-            <button className={styles.closeButton} type="button" onClick={() => dialogRef.current?.close()}>
-              닫기
-            </button>
-          </div>
-          {details.kind === "wake" ? (
-            <p className={styles.weekRange}>
-              {details.recordedAt
-                ? `${formatKoreanTime(details.recordedAt)}에 기상 인증을 ${details.isLate ? "지각 처리" : "완료"}했어요.`
-                : "기상 인증 시간을 확인할 수 없어요."}
-            </p>
-          ) : (
-            <>
-              <p className={styles.weekRange}>인증 시간 · {formatKoreanTime(details.submittedAt)}</p>
-              {details.imageUrl && (
-                <img className={styles.proofImage} src={details.imageUrl} alt={`${details.memberName} 님의 취준 인증 이미지`} />
-              )}
-            </>
-          )}
-        </div>
-      )}
-    </dialog>
-  );
-}
-
 export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) {
   const [startDate, setStartDate] = useState(initialStartDate);
-  const [week, setWeek] = useState<WeekResponse | null>(null);
-  const [today, setToday] = useState("");
-  const [error, setError] = useState("");
-  const [retryCount, setRetryCount] = useState(0);
-  const [focusRefresh, setFocusRefresh] = useState(0);
+  const [followingCurrentWeek, setFollowingCurrentWeek] = useState(true);
   const [checkinDetails, setCheckinDetails] = useState<CheckinDetails | null>(null);
-  const [targetSaving, setTargetSaving] = useState(false);
-  const [targetSaveError, setTargetSaveError] = useState("");
-
-  useEffect(() => {
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === "visible") setFocusRefresh((count) => count + 1);
-    };
-    document.addEventListener("visibilitychange", refreshWhenVisible);
-    return () => document.removeEventListener("visibilitychange", refreshWhenVisible);
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void requestJson<WeekResponse>(`/api/weeks?start=${startDate}`, { signal: controller.signal })
-      .then((response) => {
-        setWeek(response);
-        setToday(koreanDate(new Date(response.serverNow)));
-        setError("");
-      })
-      .catch((requestError) => {
-        if (!controller.signal.aborted) setError(errorMessage(requestError));
-      });
-    return () => controller.abort();
-  }, [startDate, retryCount, focusRefresh]);
+  const queryClient = useQueryClient();
+  const weekQuery = useQuery({
+    queryKey: queryKeys.week(startDate),
+    queryFn: ({ signal }) => requestJson<WeekResponse>(`/api/weeks?start=${startDate}`, { signal }),
+  });
+  const week = weekQuery.data;
+  const estimatedServerNow = week ? estimateServerNow(week.serverNow, weekQuery.dataUpdatedAt) : null;
+  const today = estimatedServerNow ? koreanDate(estimatedServerNow) : "";
+  const currentStart = estimatedServerNow ? koreanWeekStart(estimatedServerNow) : initialStartDate;
 
   const dates = weekDates(startDate);
-  const displayedWeek = week?.startDate === startDate && !error ? week : null;
-  const loading = !error && !displayedWeek;
+  const displayedWeek = week?.startDate === startDate ? week : null;
+  const error = !displayedWeek && weekQuery.isError ? errorMessage(weekQuery.error) : "";
+  const refreshError = displayedWeek && weekQuery.isError ? errorMessage(weekQuery.error) : "";
+  const loading = !displayedWeek && weekQuery.isPending;
   const displayedMembers = displayedWeek?.members ?? [];
-  const weeklySummary = displayedWeek ? calculateWeeklySummary(displayedWeek, displayedWeek.successTarget) : null;
+  const weeklySummary = displayedWeek
+    ? calculateWeeklySummary(displayedWeek, displayedWeek.successTarget, estimatedServerNow?.toISOString() ?? displayedWeek.serverNow)
+    : null;
   const memberSummaries = new Map(weeklySummary?.members.map((summary) => [summary.memberId, summary]) ?? []);
   const weekLabel = `${formatKoreanDate(startDate)} – ${formatKoreanDate(shiftDate(startDate, 6))}`;
   const weekTitle = formatKoreanWeekOfMonth(startDate);
-  const currentStart = today ? koreanWeekStart(new Date(`${today}T00:00:00+09:00`)) : initialStartDate;
 
-  useEffect(() => {
-    if (!week || week.startDate !== startDate) return;
-    const currentWeekStart = koreanWeekStart(new Date(week.serverNow));
-    if (startDate < currentWeekStart) return;
-    const timer = window.setTimeout(
-      () => setRetryCount((count) => count + 1),
-      millisecondsUntilKoreanMidnight(week.serverNow) + 100,
-    );
-    return () => window.clearTimeout(timer);
-  }, [week, startDate]);
-
-  function navigateToWeek(nextStartDate: string) {
-    setError("");
-    setTargetSaveError("");
-    if (nextStartDate === startDate) setRetryCount((count) => count + 1);
-    else setStartDate(nextStartDate);
-  }
-
-  async function saveSuccessTarget(successTarget: number) {
-    if (!displayedWeek || targetSaving || successTarget < 1 || successTarget > 7) return;
-
-    const weekStart = displayedWeek.startDate;
-    const previousTarget = displayedWeek.successTarget;
-    setTargetSaving(true);
-    setTargetSaveError("");
-    setWeek((currentWeek) => currentWeek?.startDate === weekStart
-      ? { ...currentWeek, successTarget }
-      : currentWeek);
-
-    try {
-      const saved = await requestJson<{ weekStart: string; successTarget: number }>("/api/weekly-success-target", {
+  const targetMutation = useMutation({
+    mutationFn: ({ weekStart, successTarget }: { weekStart: string; successTarget: number }) =>
+      requestJson<{ weekStart: string; successTarget: number }>("/api/weekly-success-target", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ weekStart, successTarget }),
-      });
-      setWeek((currentWeek) => currentWeek?.startDate === saved.weekStart
-        ? { ...currentWeek, successTarget: saved.successTarget }
-        : currentWeek);
-    } catch (requestError) {
-      setWeek((currentWeek) => currentWeek?.startDate === weekStart
-        ? { ...currentWeek, successTarget: previousTarget }
-        : currentWeek);
-      setTargetSaveError(errorMessage(requestError));
-    } finally {
-      setTargetSaving(false);
-    }
+      }),
+    onMutate: async ({ weekStart, successTarget }) => {
+      await queryClient.cancelQueries({ queryKey: queryKeys.week(weekStart), exact: true });
+      const previous = queryClient.getQueryCache().findAll({ queryKey: queryKeys.week(weekStart), exact: true })
+        .map((query) => ({
+          key: query.queryKey,
+          data: query.state.data as WeekResponse | undefined,
+          updatedAt: query.state.dataUpdatedAt,
+        }));
+
+      for (const entry of previous) {
+        if (!entry.data) continue;
+        queryClient.setQueryData<WeekResponse>(entry.key, { ...entry.data, successTarget }, { updatedAt: entry.updatedAt });
+      }
+      return previous;
+    },
+    onError: (_error, _variables, previous) => {
+      for (const entry of previous ?? []) {
+        if (!entry.data) continue;
+        queryClient.setQueryData<WeekResponse>(entry.key, entry.data, { updatedAt: entry.updatedAt });
+      }
+    },
+    onSuccess: async (saved) => {
+      updateWeeklyTargetCache(queryClient, saved.weekStart, saved.successTarget);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.week(saved.weekStart), exact: true });
+    },
+  });
+
+  useEffect(() => {
+    if (!week || week.startDate !== startDate || startDate < currentStart) return;
+    const timer = window.setTimeout(
+      () => void queryClient.invalidateQueries({ queryKey: queryKeys.week(startDate), exact: true }),
+      millisecondsUntilCachedServerMidnight(week.serverNow, weekQuery.dataUpdatedAt) + 100,
+    );
+    return () => window.clearTimeout(timer);
+  }, [currentStart, queryClient, startDate, week, weekQuery.dataUpdatedAt]);
+
+  useEffect(() => {
+    if (!followingCurrentWeek || startDate === currentStart) return;
+    // The current-week view follows the server clock through the KST week boundary.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setStartDate(currentStart);
+  }, [currentStart, followingCurrentWeek, startDate]);
+
+  function navigateToWeek(nextStartDate: string) {
+    setFollowingCurrentWeek(false);
+    if (nextStartDate === startDate) void weekQuery.refetch();
+    else setStartDate(nextStartDate);
+  }
+
+  function showCurrentWeek() {
+    setFollowingCurrentWeek(true);
+    if (currentStart === startDate) void weekQuery.refetch();
+    else setStartDate(currentStart);
+  }
+
+  function saveSuccessTarget(successTarget: number) {
+    if (!displayedWeek || successTarget < 1 || successTarget > 7) return;
+    targetMutation.mutate({ weekStart: displayedWeek.startDate, successTarget });
   }
 
   return (
@@ -297,7 +249,7 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
         </div>
         <nav className={styles.weekNav} aria-label="주간 현황 이동">
           <button type="button" onClick={() => navigateToWeek(shiftDate(startDate, -7))} aria-label="이전 주">‹</button>
-          <button type="button" className={styles.currentWeek} onClick={() => navigateToWeek(currentStart)}>이번 주</button>
+          <button type="button" className={styles.currentWeek} onClick={showCurrentWeek}>이번 주</button>
           <button type="button" onClick={() => navigateToWeek(shiftDate(startDate, 7))} aria-label="다음 주">›</button>
         </nav>
       </section>
@@ -318,15 +270,17 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
                 id="weekly-success-target"
                 className={summaryStyles.successTargetSelect}
                 value={displayedWeek.successTarget}
-                disabled={targetSaving}
+                disabled={targetMutation.isPending && targetMutation.variables?.weekStart === startDate}
                 onChange={(event) => void saveSuccessTarget(Number(event.currentTarget.value))}
               >
                 {Array.from({ length: 7 }, (_, index) => index + 1).map((target) => (
                   <option key={target} value={target}>{target}회</option>
                 ))}
               </select>
-              {targetSaving && <span role="status">저장 중</span>}
-              {targetSaveError && <span className={summaryStyles.successTargetError} role="alert">저장 실패: {targetSaveError}</span>}
+              {targetMutation.isPending && targetMutation.variables?.weekStart === startDate && <span role="status">저장 중</span>}
+              {targetMutation.isError && targetMutation.variables?.weekStart === startDate && (
+                <span className={summaryStyles.successTargetError} role="alert">저장 실패: {errorMessage(targetMutation.error)}</span>
+              )}
             </label>
           </div>
           <strong className={summaryStyles.fineSummaryAmount}>
@@ -337,16 +291,18 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
 
       <section className={styles.tableCard} aria-label="참여자별 주간 인증">
         <p className={styles.scrollHint}>표를 좌우로 움직여 요일별 인증과 주간 요약을 확인할 수 있어요.</p>
+        {refreshError && (
+          <p className={styles.refreshWarning} role="status">
+            최신 현황을 불러오지 못해 저장된 기록을 표시하고 있어요. {refreshError}
+          </p>
+        )}
         {error ? (
           <div className={styles.message} role="alert">
             <p>주간 현황을 불러오지 못했어요. {error}</p>
             <button
               className={styles.secondaryButton}
               type="button"
-              onClick={() => {
-                setError("");
-                setRetryCount((count) => count + 1);
-              }}
+              onClick={() => void weekQuery.refetch()}
             >다시 시도</button>
           </div>
         ) : (
@@ -429,7 +385,7 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
         {loading && <p className={styles.loadingMessage} role="status">주간 현황을 불러오고 있어요.</p>}
       </section>
 
-      <CheckinDialog details={checkinDetails} onClose={() => setCheckinDetails(null)} />
+      {checkinDetails && <CheckinDialog details={checkinDetails} onClose={() => setCheckinDetails(null)} />}
     </main>
   );
 }

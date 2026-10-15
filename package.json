@@ -8,11 +8,13 @@
     "start": "next start",
     "lint": "eslint",
     "check-types": "tsc --noEmit",
-    "test:weekly-fines": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/test-weekly-fines.mjs"
+    "test:weekly-fines": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/test-weekly-fines.mjs",
+    "test:query-cache": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/test-query-cache.mjs"
   },
   "dependencies": {
     "@seed-design/css": "2.5.0",
     "@seed-design/react": "2.3.0",
+    "@tanstack/react-query": "5.104.2",
     "@vanilla-extract/css": "1.21.2",
     "next": "16.4.1",
     "react": "19.3.0",
