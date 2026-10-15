@@ -4,11 +4,8 @@ import { publicStudyImageUrl, removeStudyImage, supabaseRpc, supabaseSelect, upl
 export const dynamic = "force-dynamic";
 
 const MAX_IMAGE_SIZE = 3 * 1024 * 1024;
-const IMAGE_EXTENSIONS: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-};
+const IMAGE_TYPE = "image/webp";
+const IMAGE_EXTENSION = "webp";
 
 type Clock = { date: string; serverNow: string };
 type StudyRow = {
@@ -23,18 +20,10 @@ type StudyRow = {
 };
 type ExistingStudy = { image_path: string };
 
-function isValidImageSignature(type: string, bytes: Uint8Array): boolean {
-  if (type === "image/jpeg") return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-  if (type === "image/png") {
-    return bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
-      bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a;
-  }
-  if (type === "image/webp") {
-    return bytes.length >= 12 &&
-      String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" &&
-      String.fromCharCode(...bytes.slice(8, 12)) === "WEBP";
-  }
-  return false;
+function isValidWebpSignature(bytes: Uint8Array): boolean {
+  return bytes.length >= 12 &&
+    String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" &&
+    String.fromCharCode(...bytes.slice(8, 12)) === "WEBP";
 }
 
 function first<T>(rows: T[]): T | null {
@@ -62,7 +51,7 @@ export async function POST(request: Request) {
     if (typeof memberId !== "string" || !isUuid(memberId) || typeof requestId !== "string" || !isUuid(requestId)) {
       fail("INVALID_INPUT");
     }
-    if (!(file instanceof File) || !IMAGE_EXTENSIONS[file.type] || file.size === 0 || file.size > MAX_IMAGE_SIZE) {
+    if (!(file instanceof File) || file.type !== IMAGE_TYPE || file.size === 0 || file.size > MAX_IMAGE_SIZE) {
       fail("INVALID_IMAGE");
     }
 
@@ -76,7 +65,7 @@ export async function POST(request: Request) {
     }
 
     const bytes = new Uint8Array(await file.arrayBuffer());
-    if (!isValidImageSignature(file.type, bytes)) fail("INVALID_IMAGE");
+    if (!isValidWebpSignature(bytes)) fail("INVALID_IMAGE");
 
     const clockResult = await supabaseRpc<Clock | Clock[]>("get_server_clock", {}, "publishable");
     const clock = Array.isArray(clockResult) ? clockResult[0] : clockResult;
@@ -90,8 +79,7 @@ export async function POST(request: Request) {
     }));
     const existing = first(existingRows);
 
-    const extension = IMAGE_EXTENSIONS[file.type];
-    uploadedPath = `${memberId}/${clock.date}/${crypto.randomUUID()}.${extension}`;
+    uploadedPath = `${memberId}/${clock.date}/${crypto.randomUUID()}.${IMAGE_EXTENSION}`;
     await uploadStudyImage(uploadedPath, file);
 
     const result = await supabaseRpc<StudyRow | StudyRow[]>("save_study_checkin", {

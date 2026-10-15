@@ -4,20 +4,56 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { Badge } from "@seed-design/react";
 import { errorMessage, requestJson } from "../_lib/api";
-import { formatKoreanDate, formatKoreanTime, koreanDate, koreanWeekStart, shiftDate, weekDates } from "../_lib/dates";
+import { formatKoreanDate, formatKoreanTime, koreanDate, koreanWeekStart, millisecondsUntilKoreanMidnight, shiftDate, weekDates } from "../_lib/dates";
 import type { WeekDay, WeekMember, WeekResponse } from "../_lib/types";
+import { calculateWeeklySummary, CHECKIN_FINE, WEEKLY_SUCCESS_TARGET } from "./weekly-summary";
+import type { WeekFineStatus } from "./weekly-summary";
+import * as summaryStyles from "./weekly-summary.css";
 import styles from "./weekly-board.module.css";
 
 const WEEKDAY_NAMES = ["월", "화", "수", "목", "금", "토", "일"];
 
-function StatusText({ children, tone }: { children: ReactNode; tone: string }) {
-  return <span className={`${styles.status} ${styles[tone]}`}>{children}</span>;
+function fineStatusLabel(status: WeekFineStatus): string {
+  if (status === "final") return "확정";
+  if (status === "provisional") return "잠정";
+  return "예정";
 }
 
-function WakeStatus({ day, isFuture, isBeforeJoin }: { day: WeekDay; isFuture: boolean; isBeforeJoin: boolean }) {
+function fineStatusTone(status: WeekFineStatus): "positive" | "warning" | "neutral" {
+  if (status === "final") return "positive";
+  if (status === "provisional") return "warning";
+  return "neutral";
+}
+
+function fineStatusDescription(status: WeekFineStatus): string {
+  if (status === "provisional") {
+    return "오늘 이전 날짜의 누락만 계산해요. 오늘 빠진 인증은 한국 시간 자정 이후 반영돼요.";
+  }
+  if (status === "final") {
+    return `성공일 ${WEEKLY_SUCCESS_TARGET}일 이상은 벌금이 없고, 그보다 적으면 빠진 인증 건마다 ₩${CHECKIN_FINE}이에요.`;
+  }
+  return "이 주가 시작되면 기록을 기준으로 계산해요.";
+}
+
+function formatFine(amount: number): string {
+  return `₩${amount.toLocaleString("ko-KR")}`;
+}
+
+function StatusText({ children, tone }: { children: ReactNode; tone: string }) {
+  return (
+    <span className={`${styles.status} ${styles[tone]}`}>
+      {tone === "complete" && <img className={styles.statusIcon} src="/icons/kareer-check.svg" alt="" />}
+      {children}
+    </span>
+  );
+}
+
+function WakeStatus({ day, isToday, isFuture, isBeforeJoin }: { day: WeekDay; isToday: boolean; isFuture: boolean; isBeforeJoin: boolean }) {
   if (isBeforeJoin) return <span className={styles.notApplicable}>기상 · 대상 아님</span>;
   if (isFuture) return <span className={styles.future}>기상 · —</span>;
+  if (isToday && !day.wakeCheckin) return <span className={styles.pending}>기상 · 진행 중</span>;
   if (!day.wakeCheckin) return <StatusText tone="missing">기상 · 미인증</StatusText>;
 
   const status = day.wakeCheckin.isLate ? "지각" : "인증";
@@ -32,18 +68,21 @@ function WakeStatus({ day, isFuture, isBeforeJoin }: { day: WeekDay; isFuture: b
 function StudyStatus({
   day,
   memberName,
+  isToday,
   isFuture,
   isBeforeJoin,
   onOpen,
 }: {
   day: WeekDay;
   memberName: string;
+  isToday: boolean;
   isFuture: boolean;
   isBeforeJoin: boolean;
   onOpen: (memberName: string, date: string, imageUrl: string) => void;
 }) {
   if (isBeforeJoin) return <span className={styles.notApplicable}>취준 · 대상 아님</span>;
   if (isFuture) return <span className={styles.future}>취준 · —</span>;
+  if (isToday && !day.studyCheckin) return <span className={styles.pending}>취준 · 진행 중</span>;
   if (!day.studyCheckin) return <StatusText tone="missing">취준 · 미인증</StatusText>;
 
   const imageUrl = day.studyCheckin.imageUrl;
@@ -54,6 +93,7 @@ function StudyStatus({
       type="button"
       aria-label={`${memberName} 님, ${formatKoreanDate(day.date)} 취준 인증 이미지 보기`}
     >
+      <img className={styles.statusIcon} src="/icons/kareer-check.svg" alt="" />
       취준 · 인증 · 이미지 보기
     </button>
   );
@@ -137,8 +177,21 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
   const dates = weekDates(startDate);
   const loading = !error && week?.startDate !== startDate;
   const displayedMembers = week?.startDate === startDate ? week.members : [];
+  const weeklySummary = week?.startDate === startDate && !error ? calculateWeeklySummary(week) : null;
+  const memberSummaries = new Map(weeklySummary?.members.map((summary) => [summary.memberId, summary]) ?? []);
   const weekLabel = `${formatKoreanDate(startDate)} – ${formatKoreanDate(shiftDate(startDate, 6))}`;
   const currentStart = today ? koreanWeekStart(new Date(`${today}T00:00:00+09:00`)) : initialStartDate;
+
+  useEffect(() => {
+    if (!week || week.startDate !== startDate) return;
+    const currentWeekStart = koreanWeekStart(new Date(week.serverNow));
+    if (startDate < currentWeekStart) return;
+    const timer = window.setTimeout(
+      () => setRetryCount((count) => count + 1),
+      millisecondsUntilKoreanMidnight(week.serverNow) + 100,
+    );
+    return () => window.clearTimeout(timer);
+  }, [week, startDate]);
 
   function navigateToWeek(nextStartDate: string) {
     setError("");
@@ -150,7 +203,7 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
     <main className={styles.page}>
       <header className={styles.topbar}>
         <Link className={styles.brand} href="/" aria-label="취준스 주간 현황">
-          <span className={styles.brandMark} aria-hidden="true">취</span>
+          <span className={styles.brandMark} aria-hidden="true"><img src="/icons/kareer-logo.svg" alt="" /></span>
           <span>취준스</span>
         </Link>
         <Link className={styles.primaryLink} href="/certify">오늘 인증하기</Link>
@@ -169,8 +222,25 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
         </nav>
       </section>
 
+      {weeklySummary && (
+        <section className={summaryStyles.fineSummary} aria-labelledby="weekly-fine-heading">
+          <div className={summaryStyles.fineSummaryContent}>
+            <div className={summaryStyles.fineSummaryTitle}>
+              <h2 className={summaryStyles.fineSummaryHeading} id="weekly-fine-heading">주간 벌금 합계</h2>
+              <Badge size="medium" variant="weak" tone={fineStatusTone(weeklySummary.status)}>
+                {fineStatusLabel(weeklySummary.status)}
+              </Badge>
+            </div>
+            <p className={summaryStyles.fineSummaryDescription}>{fineStatusDescription(weeklySummary.status)}</p>
+          </div>
+          <strong className={summaryStyles.fineSummaryAmount}>
+            {formatFine(weeklySummary.totalFine)}
+          </strong>
+        </section>
+      )}
+
       <section className={styles.tableCard} aria-label="참여자별 주간 인증">
-        <p className={styles.scrollHint}>표를 좌우로 움직여 요일별 인증을 확인할 수 있어요.</p>
+        <p className={styles.scrollHint}>표를 좌우로 움직여 요일별 인증과 주간 요약을 확인할 수 있어요.</p>
         {error ? (
           <div className={styles.message} role="alert">
             <p>주간 현황을 불러오지 못했어요. {error}</p>
@@ -195,39 +265,59 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
                       <span className={styles.dateLabel}>{formatKoreanDate(date, { weekday: undefined, month: "numeric", day: "numeric" })}</span>
                     </th>
                   ))}
+                  <th className={styles.summaryHeader} scope="col">주간 요약</th>
                 </tr>
               </thead>
               <tbody>
-                {displayedMembers.map((member: WeekMember) => (
-                  <tr key={member.id}>
-                    <th className={styles.memberCell} scope="row">{member.name}</th>
-                    {dates.map((date) => {
-                      const day = member.days.find((entry) => entry.date === date);
-                      const isBeforeJoin = date < member.joinedOn;
-                      const isFuture = date > today;
-                      return (
-                        <td className={date === today ? styles.todayColumn : ""} key={date}>
-                          {day ? (
-                            <div className={styles.dayStatus}>
-                              <WakeStatus day={day} isFuture={isFuture} isBeforeJoin={isBeforeJoin} />
-                              <StudyStatus
-                                day={day}
-                                memberName={member.name}
-                                isFuture={isFuture}
-                                isBeforeJoin={isBeforeJoin}
-                                onOpen={(memberName, imageDate, imageUrl) => setProof({ memberName, date: imageDate, imageUrl })}
-                              />
-                            </div>
-                          ) : loading ? (
-                            <span className={styles.loadingCell}>불러오는 중</span>
-                          ) : (
-                            <span className={styles.missingCell}>기록 없음</span>
-                          )}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
+                {displayedMembers.map((member: WeekMember) => {
+                  const memberSummary = memberSummaries.get(member.id);
+                  return (
+                    <tr key={member.id}>
+                      <th className={styles.memberCell} scope="row">{member.name}</th>
+                      {dates.map((date) => {
+                        const day = member.days.find((entry) => entry.date === date);
+                        const isBeforeJoin = date < member.joinedOn;
+                        const isFuture = date > today;
+                        const isToday = date === today;
+                        return (
+                          <td className={date === today ? styles.todayColumn : ""} key={date}>
+                            {day ? (
+                              <div className={styles.dayStatus}>
+                                <WakeStatus day={day} isToday={isToday} isFuture={isFuture} isBeforeJoin={isBeforeJoin} />
+                                <StudyStatus
+                                  day={day}
+                                  memberName={member.name}
+                                  isToday={isToday}
+                                  isFuture={isFuture}
+                                  isBeforeJoin={isBeforeJoin}
+                                  onOpen={(memberName, imageDate, imageUrl) => setProof({ memberName, date: imageDate, imageUrl })}
+                                />
+                              </div>
+                            ) : loading ? (
+                              <span className={styles.loadingCell}>불러오는 중</span>
+                            ) : (
+                              <span className={styles.missingCell}>기록 없음</span>
+                            )}
+                          </td>
+                        );
+                      })}
+                      <td className={styles.summaryCell}>
+                        {memberSummary ? (
+                          <div className={summaryStyles.memberSummary}>
+                            <span>성공 {memberSummary.successDays}/{WEEKLY_SUCCESS_TARGET}</span>
+                            <span className={summaryStyles.memberFine}>
+                              {fineStatusLabel(weeklySummary?.status ?? "upcoming")} {formatFine(memberSummary.fine)}
+                            </span>
+                          </div>
+                        ) : loading ? (
+                          <span className={styles.loadingCell}>불러오는 중</span>
+                        ) : (
+                          <span className={styles.missingCell}>요약 없음</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
             {!loading && week?.startDate === startDate && !week.members.length && <p className={styles.emptyState}>참여자 기록이 아직 없어요.</p>}

@@ -7,9 +7,13 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "check-types": "tsc --noEmit"
+    "check-types": "tsc --noEmit",
+    "test:weekly-fines": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/test-weekly-fines.mjs"
   },
   "dependencies": {
+    "@seed-design/css": "2.5.0",
+    "@seed-design/react": "2.3.0",
+    "@vanilla-extract/css": "1.21.2",
     "next": "16.4.1",
     "react": "19.3.0",
     "react-dom": "19.3.0"
@@ -18,6 +22,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@vanilla-extract/next-plugin": "2.5.2",
     "eslint": "^9",
     "eslint-config-next": "16.4.1",
     "typescript": "^5"

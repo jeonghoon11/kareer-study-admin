@@ -5,14 +5,16 @@
   --text: #1f2937;
   --muted: #5b6470;
   --line: #d9e1dd;
+  --primary: #3164ff;
+  --primary-soft: #edf2ff;
   --green: #176b4b;
   --green-soft: #e8f3ed;
   --amber: #8b4a0f;
   --amber-soft: #fff3df;
   --gray: #556170;
   --gray-soft: #f1f3f5;
-  --blue: #315aa6;
-  --blue-soft: #eaf0ff;
+  --blue: #3164ff;
+  --blue-soft: #edf2ff;
 }
 
 * {
@@ -57,7 +59,7 @@ select {
 }
 
 a {
-  color: var(--green);
+  color: var(--primary);
 }
 
 button {

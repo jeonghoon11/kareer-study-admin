@@ -32,10 +32,12 @@
   height: 38px;
   place-items: center;
   border-radius: 13px;
-  background: var(--green);
-  color: #fff;
-  font-size: 18px;
-  font-weight: 800;
+  background: var(--primary-soft);
+}
+
+.brandMark img {
+  width: 30px;
+  height: 30px;
 }
 
 .primaryLink,
@@ -46,7 +48,7 @@
   justify-content: center;
   border: 0;
   border-radius: 14px;
-  background: var(--green);
+  background: var(--primary);
   color: #fff;
   font-weight: 700;
   padding: 0 20px;
@@ -126,7 +128,7 @@
 
 .table {
   width: 100%;
-  min-width: 1050px;
+  min-width: 1240px;
   border-collapse: separate;
   border-spacing: 0;
   font-size: 14px;
@@ -140,6 +142,11 @@
   border-bottom: 1px solid #edf0ee;
   text-align: left;
   vertical-align: top;
+}
+
+.summaryHeader,
+.summaryCell {
+  min-width: 180px !important;
 }
 
 .table thead th {
@@ -230,6 +237,18 @@
   color: var(--amber);
 }
 
+.pending {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  border-radius: 8px;
+  background: var(--primary-soft);
+  color: #294da7;
+  font-size: 13px;
+  line-height: 1.35;
+  padding: 4px 7px;
+}
+
 .missing {
   background: var(--gray-soft);
   color: var(--gray);
@@ -246,6 +265,13 @@
   cursor: pointer;
   font-weight: 600;
   text-align: left;
+}
+
+.statusIcon {
+  width: 16px;
+  height: 16px;
+  margin-right: 4px;
+  flex: 0 0 auto;
 }
 
 .notApplicable,
@@ -269,6 +295,7 @@
 .secondaryButton {
   min-height: 44px;
   font-size: 14px;
+  background: var(--primary);
 }
 
 .loadingMessage {

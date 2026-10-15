@@ -1,5 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import "@seed-design/css/base.css";
+import "@seed-design/css/recipes/action-button.css";
+import "@seed-design/css/recipes/badge.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -20,12 +23,12 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#176b4b",
+  themeColor: "#3164ff",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="ko">
+    <html lang="ko" data-seed data-seed-color-mode="light-only">
       <body>{children}</body>
     </html>
   );
