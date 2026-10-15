@@ -173,9 +173,10 @@ Supabase Postgres: 시각·날짜 판정, 중복 방지, 월 1회 제한
 Supabase Storage: 취준 인증 이미지
 ```
 
-- 조회는 서버에서 publishable key와 공개 SELECT RLS를 사용한다.
+- 조회는 서버에서 `SUPABASE_PUBLISHABLE_KEY`와 공개 SELECT RLS를 사용한다.
 - 브라우저에서 테이블이나 Storage에 직접 쓰지 않는다.
-- 서버 전용 secret은 서버에서만 사용하고, 쓰기는 검증된 작업별 DB 함수로 제한한다.
+- `get_server_clock`은 시각만 반환하는 읽기 함수이며, 인증 기록·마감 변경 함수는 서버 secret으로만 호출한다.
+- `SUPABASE_SECRET_KEY`는 서버에서만 사용하고, 쓰기는 검증된 작업별 DB 함수로 제한한다.
 - 서버 secret은 RLS를 우회할 수 있으므로 RLS만으로 쓰기 규칙을 보호한다고 설명하지 않는다.
 - 날짜, 최초 기록, 월별 횟수, 과거 기록 보존은 DB 함수와 constraint가 보장한다.
 - Supabase Auth와 로그인용 cookie·Proxy는 도입하지 않는다.
@@ -201,7 +202,9 @@ Supabase Storage: 취준 인증 이미지
 
 모든 실제 시각은 `timestamptz`로 저장하고 한국 날짜는 DB에서 계산한다.
 시간대 없는 마감 시각은 한국 시간의 `time`이며 입력 단위는 분이다.
-다음은 논리 모델이며 실제 DDL은 구현 시 migration으로 남긴다.
+다음은 논리 모델이다. DDL 참조 SQL은 저장소에 보존하되, Supabase Dashboard의
+Table Editor와 Storage UI로 리소스를 구성하고 DB 함수는 SQL Editor에 개별 입력한다.
+참조 SQL 파일 전체를 migration으로 실행하거나 `db push`하지 않는다.
 
 ### `members`
 
@@ -350,7 +353,8 @@ DB 오류 전문이나 secret은 브라우저에 전달하지 않는다.
 - 서버 endpoint는 공개이므로 본인 확인 경계가 아니다. 입력 검증과 DB 제약은
   잘못된 데이터·중복을 막지만 사칭을 막지는 못한다.
 - 환경 변수는 URL, publishable key, 서버 secret을 구분하고 실제 값은 `.env.local`
-  과 배포 환경에만 둔다. 예시 파일에는 변수명과 빈 값만 기록한다.
+  과 배포 환경에만 둔다. 현재 이름은 `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`,
+  `SUPABASE_SECRET_KEY`이며 예시 파일에는 변수명과 빈 값만 기록한다.
 - 서버 secret을 브라우저 import, `NEXT_PUBLIC_*`, 로그, Git에 넣지 않는다.
 - 기존 Supabase 프로젝트가 있다면 프로젝트와 schema를 먼저 확인하고,
   다른 서비스의 테이블·권한을 변경하지 않는다.
@@ -374,7 +378,8 @@ src/
     supabase/                  # 서버 전용 client
     time/                      # 한국 날짜·주간 범위
 supabase/
-  migrations/                  # schema, constraint, 함수, RLS, 초기 명단
+  migrations/                  # Dashboard 수동 구성을 위한 현재 DDL 참조본
+    20261015000000_kareer_study.sql
 docs/
   tech-spec.md
 ```
@@ -386,7 +391,7 @@ docs/
 
 구현 순서:
 
-1. React 앱 기반과 Supabase migration·초기 명단을 준비한다.
+1. React 앱 기반과 Dashboard의 Supabase schema·초기 명단을 준비한다.
 2. DB에서 마감 이력·기상 기록·월별 변경 제한을 검증한다.
 3. 주간 현황과 기상 인증을 연결한다.
 4. 이미지 업로드·보기·교체를 연결한다.
@@ -412,6 +417,7 @@ docs/
 - [ ] 모바일 표, 로딩·오류·재시도, 키보드와 이미지 대화상자를 확인한다.
 - [ ] 320px 모바일·데스크톱 중앙 레이아웃, PWA manifest·아이콘을 확인한다.
 
-패키지 설치, 앱 구현, Supabase 연결·migration 실행은 아직 수행하지 않았다.
-구현 전 남은 운영 설정은 운영 시작일, 배포 환경, 사용할 Supabase 프로젝트다.
+DB DDL과 초기 명단은 `supabase/migrations/20261015000000_kareer_study.sql`에
+참조본으로 기록한다. Dashboard 수동 구성을 완료한 뒤 확인한다.
+남은 운영 설정은 배포 환경과 Dashboard schema 확인이다.
 월별 변경·주말·이미지 정책과 Next.js·CSS Modules 사용은 확정했다.
