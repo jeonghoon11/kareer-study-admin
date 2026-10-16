@@ -1,10 +1,10 @@
 import { errorResponse, fail, isUuid } from "../../../shared/http/api-response";
+import { convertStudyImage } from "../../../shared/images/convert-study-image";
 import { publicStudyImageUrl, removeStudyImage, supabaseRpc, supabaseSelect, uploadStudyImage } from "../../../shared/supabase/server";
 
 export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
 
-const MAX_IMAGE_SIZE = 3 * 1024 * 1024;
-const IMAGE_TYPE = "image/webp";
 const IMAGE_EXTENSION = "webp";
 
 type Clock = { date: string; serverNow: string };
@@ -18,13 +18,7 @@ type StudyRow = {
   request_id: string;
   version: number;
 };
-type ExistingStudy = { image_path: string };
-
-function isValidWebpSignature(bytes: Uint8Array): boolean {
-  return bytes.length >= 12 &&
-    String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" &&
-    String.fromCharCode(...bytes.slice(8, 12)) === "WEBP";
-}
+type ExistingStudy = { image_path: string | null };
 
 function first<T>(rows: T[]): T | null {
   return rows[0] ?? null;
@@ -51,7 +45,7 @@ export async function POST(request: Request) {
     if (typeof memberId !== "string" || !isUuid(memberId) || typeof requestId !== "string" || !isUuid(requestId)) {
       fail("INVALID_INPUT");
     }
-    if (!(file instanceof File) || file.type !== IMAGE_TYPE || file.size === 0 || file.size > MAX_IMAGE_SIZE) {
+    if (!(file instanceof File)) {
       fail("INVALID_IMAGE");
     }
 
@@ -64,8 +58,7 @@ export async function POST(request: Request) {
       if (!Number.isSafeInteger(expectedVersion)) fail("INVALID_INPUT");
     }
 
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    if (!isValidWebpSignature(bytes)) fail("INVALID_IMAGE");
+    const webpFile = await convertStudyImage(file);
 
     const clockResult = await supabaseRpc<Clock | Clock[]>("get_server_clock", {}, "publishable");
     const clock = Array.isArray(clockResult) ? clockResult[0] : clockResult;
@@ -80,7 +73,7 @@ export async function POST(request: Request) {
     const existing = first(existingRows);
 
     uploadedPath = `${memberId}/${clock.date}/${crypto.randomUUID()}.${IMAGE_EXTENSION}`;
-    await uploadStudyImage(uploadedPath, file);
+    await uploadStudyImage(uploadedPath, webpFile);
 
     const result = await supabaseRpc<StudyRow | StudyRow[]>("save_study_checkin", {
       p_member_id: memberId,
@@ -95,7 +88,7 @@ export async function POST(request: Request) {
     if (saved.image_path !== uploadedPath) {
       await removeStudyImageSafely(uploadedPath);
     }
-    if (existing && existing.image_path !== saved.image_path) {
+    if (existing?.image_path && existing.image_path !== saved.image_path) {
       await removeStudyImageSafely(existing.image_path);
     }
     uploadedPath = null;

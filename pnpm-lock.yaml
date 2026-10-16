@@ -20,6 +20,9 @@ importers:
       '@vanilla-extract/css':
         specifier: 1.21.2
         version: 1.21.2
+      heic-decode:
+        specifier: 2.1.0
+        version: 2.1.0
       next:
         specifier: 16.4.1
         version: 16.4.1(@babel/core@7.29.7)(@types/node@20.19.43)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -29,6 +32,9 @@ importers:
       react-dom:
         specifier: 19.3.0
         version: 19.3.0(react@19.3.0)
+      sharp:
+        specifier: 0.35.5
+        version: 0.35.5(@types/node@20.19.43)
     devDependencies:
       '@types/node':
         specifier: ^20
@@ -41,7 +47,7 @@ importers:
         version: 19.3.0(@types/react@19.3.0)
       '@vanilla-extract/next-plugin':
         specifier: 2.5.2
-        version: 2.5.2(@swc/helpers@0.5.23)(@types/node@20.19.43)(esbuild@0.28.2)(next@16.4.1(@babel/core@7.29.7)(@types/node@20.19.43)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(terser@5.51.2)(webpack@5.111.1(esbuild@0.28.2))
+        version: 2.5.2(@swc/helpers@0.5.23)(@types/node@20.19.43)(esbuild@0.28.2)(next@16.4.1(@babel/core@7.29.7)(@types/node@20.19.43)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(terser@5.51.2)(webpack@5.111.1(esbuild@0.28.2)(sharp@0.35.5(@types/node@20.19.43)))
       eslint:
         specifier: ^9
         version: 9.39.5
@@ -2105,6 +2111,10 @@ packages:
     resolution: {integrity: sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==}
     engines: {node: '>= 0.4'}
 
+  heic-decode@2.1.0:
+    resolution: {integrity: sha512-0fB3O3WMk38+PScbHLVp66jcNhsZ/ErtQ6u2lMYu/YxXgbBtl+oKOhGQHa4RpvE68k8IzbWkABzHnyAIjR758A==}
+    engines: {node: '>=8.0.0'}
+
   hermes-estree@0.25.1:
     resolution: {integrity: sha512-0wUoCcLp+5Ev5pDW2OriHC2MJCbwLwuRx+gAqMTOkGKJJiBCLjtrvy4PWUGn6MIVefecRpzoOZ/UV6iGdOr+Cw==}
 
@@ -2305,6 +2315,10 @@ packages:
   levn@0.4.1:
     resolution: {integrity: sha512-+bT2uH4E5LGE7h/n3evcS/sQlJXCpIp6ym8OWJ5eV6+67Dsql/LaaT7qJBAt2rzfoa/5QBGBhxDix1dMt2kQKQ==}
     engines: {node: '>= 0.8.0'}
+
+  libheif-js@1.23.5:
+    resolution: {integrity: sha512-umXZPthnWZtF3iG/5mQG+AZ2V6i0UeYpo3z2CkggTEgL8dKmIIwJT6TDuAMuabXa1yTW8uJ1ZAgR+CxNTklYYw==}
+    engines: {node: '>=8.0.0'}
 
   lightningcss-android-arm64@1.33.0:
     resolution: {integrity: sha512-gEpRTalKdosp4Bb8qWtc2iOgE5SeIHlpS1up9bFq2wAyYhl1UdTObYiHe98zEM9SQvSoqQZ1IQD0JNpg3Ml5pg==}
@@ -3346,8 +3360,7 @@ snapshots:
 
   '@humanwhocodes/retry@0.4.3': {}
 
-  '@img/colour@1.1.0':
-    optional: true
+  '@img/colour@1.1.0': {}
 
   '@img/sharp-darwin-arm64@0.35.5':
     optionalDependencies:
@@ -4516,10 +4529,10 @@ snapshots:
       - babel-plugin-macros
       - supports-color
 
-  '@vanilla-extract/next-plugin@2.5.2(@swc/helpers@0.5.23)(@types/node@20.19.43)(esbuild@0.28.2)(next@16.4.1(@babel/core@7.29.7)(@types/node@20.19.43)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(terser@5.51.2)(webpack@5.111.1(esbuild@0.28.2))':
+  '@vanilla-extract/next-plugin@2.5.2(@swc/helpers@0.5.23)(@types/node@20.19.43)(esbuild@0.28.2)(next@16.4.1(@babel/core@7.29.7)(@types/node@20.19.43)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(terser@5.51.2)(webpack@5.111.1(esbuild@0.28.2)(sharp@0.35.5(@types/node@20.19.43)))':
     dependencies:
       '@vanilla-extract/turbopack-plugin': 0.1.4(@swc/helpers@0.5.23)(@types/node@20.19.43)(esbuild@0.28.2)(next@16.4.1(@babel/core@7.29.7)(@types/node@20.19.43)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(terser@5.51.2)
-      '@vanilla-extract/webpack-plugin': 2.3.27(webpack@5.111.1(esbuild@0.28.2))
+      '@vanilla-extract/webpack-plugin': 2.3.27(webpack@5.111.1(esbuild@0.28.2)(sharp@0.35.5(@types/node@20.19.43)))
       next: 16.4.1(@babel/core@7.29.7)(@types/node@20.19.43)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       semver: 7.8.5
     transitivePeerDependencies:
@@ -4565,13 +4578,13 @@ snapshots:
       - tsx
       - yaml
 
-  '@vanilla-extract/webpack-plugin@2.3.27(webpack@5.111.1(esbuild@0.28.2))':
+  '@vanilla-extract/webpack-plugin@2.3.27(webpack@5.111.1(esbuild@0.28.2)(sharp@0.35.5(@types/node@20.19.43)))':
     dependencies:
       '@vanilla-extract/integration': 8.0.11
       debug: 4.4.3
       loader-utils: 2.0.4
       picocolors: 1.1.1
-      webpack: 5.111.1(esbuild@0.28.2)
+      webpack: 5.111.1(esbuild@0.28.2)(sharp@0.35.5(@types/node@20.19.43))
     transitivePeerDependencies:
       - babel-plugin-macros
       - supports-color
@@ -5452,6 +5465,10 @@ snapshots:
     dependencies:
       function-bind: 1.1.2
 
+  heic-decode@2.1.0:
+    dependencies:
+      libheif-js: 1.23.5
+
   hermes-estree@0.25.1: {}
 
   hermes-parser@0.25.1:
@@ -5656,6 +5673,8 @@ snapshots:
       prelude-ls: 1.2.1
       type-check: 0.4.0
 
+  libheif-js@1.23.5: {}
+
   lightningcss-android-arm64@1.33.0:
     optional: true
 
@@ -5754,15 +5773,16 @@ snapshots:
 
   minimist@1.2.8: {}
 
-  minimizer-webpack-plugin@5.13.0(esbuild@0.28.2)(webpack@5.111.1(esbuild@0.28.2)):
+  minimizer-webpack-plugin@5.13.0(esbuild@0.28.2)(sharp@0.35.5(@types/node@20.19.43))(webpack@5.111.1(esbuild@0.28.2)(sharp@0.35.5(@types/node@20.19.43))):
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
       jest-worker: 27.5.1
       schema-utils: 4.5.0
       terser: 5.51.2
-      webpack: 5.111.1(esbuild@0.28.2)
+      webpack: 5.111.1(esbuild@0.28.2)(sharp@0.35.5(@types/node@20.19.43))
     optionalDependencies:
       esbuild: 0.28.2
+      sharp: 0.35.5(@types/node@20.19.43)
 
   mlly@1.8.2:
     dependencies:
@@ -6094,7 +6114,6 @@ snapshots:
       '@img/sharp-win32-ia32': 0.35.5
       '@img/sharp-win32-x64': 0.35.5
       '@types/node': 20.19.43
-    optional: true
 
   shebang-command@2.0.0:
     dependencies:
@@ -6390,7 +6409,7 @@ snapshots:
 
   webpack-sources@3.6.0: {}
 
-  webpack@5.111.1(esbuild@0.28.2):
+  webpack@5.111.1(esbuild@0.28.2)(sharp@0.35.5(@types/node@20.19.43)):
     dependencies:
       '@types/estree': 1.0.9
       '@types/json-schema': 7.0.15
@@ -6404,7 +6423,7 @@ snapshots:
       events: 3.3.0
       graceful-fs: 4.2.11
       mime-db: 1.54.0
-      minimizer-webpack-plugin: 5.13.0(esbuild@0.28.2)(webpack@5.111.1(esbuild@0.28.2))
+      minimizer-webpack-plugin: 5.13.0(esbuild@0.28.2)(sharp@0.35.5(@types/node@20.19.43))(webpack@5.111.1(esbuild@0.28.2)(sharp@0.35.5(@types/node@20.19.43)))
       schema-utils: 4.5.0
       tapable: 2.3.3
       watchpack: 2.6.1

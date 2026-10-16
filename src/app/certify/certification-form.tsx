@@ -2,6 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- User uploads and local previews use runtime URLs; keep them browser-native. */
 
 import Link from "next/link";
+import { isAllowedStudyImage, isHeicImage, MAX_IMAGE_UPLOAD_SIZE, STUDY_IMAGE_ACCEPT } from "../../shared/images/study-image-policy";
 import { ActionButton } from "@seed-design/react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -12,59 +13,6 @@ import { queryKeys } from "../_lib/query-keys";
 import { QUERY_STALE_TIME } from "../_lib/query-config";
 import type { DeadlineResponse, MembersResponse, StudyCheckin, TodayResponse, WakeCheckin, WeekResponse } from "../_lib/types";
 import styles from "./certification-form.module.css";
-
-const MAX_IMAGE_SIZE = 3 * 1024 * 1024;
-const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
-
-async function hasWebpSignature(blob: Blob): Promise<boolean> {
-  const bytes = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
-  return bytes.length >= 12 &&
-    String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" &&
-    String.fromCharCode(...bytes.slice(8, 12)) === "WEBP";
-}
-
-function webpFileName(name: string): string {
-  const baseName = name.replace(/\.[^.]+$/, "") || "study-checkin";
-  return `${baseName}.webp`;
-}
-
-async function convertImageToWebp(file: File): Promise<File> {
-  if (file.type === "image/webp") {
-    if (file.size > MAX_IMAGE_SIZE) throw new Error("WebP 이미지는 3MiB 이하로 선택해 주세요.");
-    if (!(await hasWebpSignature(file))) throw new Error("WebP 이미지 파일을 확인해 주세요.");
-    return new File([file], webpFileName(file.name), { type: "image/webp", lastModified: file.lastModified });
-  }
-
-  const bitmap = await createImageBitmap(file).catch(() => null);
-  if (!bitmap) throw new Error("이미지를 읽지 못했어요. 다른 파일을 선택해 주세요.");
-
-  try {
-    const canvas = document.createElement("canvas");
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("이미지 변환을 시작하지 못했어요. 다시 시도해 주세요.");
-    context.drawImage(bitmap, 0, 0);
-
-    const webpBlob = await new Promise<Blob | null>((resolve) => {
-      canvas.toBlob(resolve, "image/webp", 0.9);
-    });
-    if (!webpBlob || webpBlob.type !== "image/webp") {
-      throw new Error("이 브라우저에서 WebP 변환을 지원하지 않아요.");
-    }
-    if (webpBlob.size > MAX_IMAGE_SIZE) {
-      throw new Error("변환한 이미지가 3MiB를 넘어요. 크기를 줄여 다시 선택해 주세요.");
-    }
-    if (!(await hasWebpSignature(webpBlob))) throw new Error("WebP 이미지 변환에 실패했어요. 다시 선택해 주세요.");
-
-    return new File([webpBlob], webpFileName(file.name), {
-      type: "image/webp",
-      lastModified: file.lastModified,
-    });
-  } finally {
-    bitmap.close();
-  }
-}
 
 function graceEndTime(deadlineTime: string): string {
   const [hour = 0, minute = 0] = deadlineTime.slice(0, 5).split(":").map(Number);
@@ -93,11 +41,9 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
   const [activeDate, setActiveDate] = useState(initialDate);
   const [studyFile, setStudyFile] = useState<File | null>(null);
   const [studyPreviewUrl, setStudyPreviewUrl] = useState("");
-  const [imageProcessing, setImageProcessing] = useState(false);
   const [studyFileError, setStudyFileError] = useState("");
   const [deadlineInput, setDeadlineInput] = useState("");
   const selectionVersion = useRef(0);
-  const imageSelectionVersion = useRef(0);
   const previewUrlRef = useRef("");
   const membersQuery = useQuery({
     queryKey: queryKeys.members,
@@ -244,7 +190,6 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
   useEffect(() => {
     if (!members || !selectedMemberId || members.some((member) => member.id === selectedMemberId)) return;
     selectionVersion.current += 1;
-    imageSelectionVersion.current += 1;
     // Clear a selection that is no longer present in the server roster.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelectedMemberId("");
@@ -275,8 +220,6 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
     setDeadlineInput("");
     setSelectedStudyFile(null);
     setStudyFileError("");
-    imageSelectionVersion.current += 1;
-    setImageProcessing(false);
     wakeMutation.reset();
     studyMutation.reset();
     deadlineMutation.reset();
@@ -291,18 +234,16 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
 
   function setSelectedStudyFile(file: File | null) {
     if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
-    previewUrlRef.current = file ? URL.createObjectURL(file) : "";
+    previewUrlRef.current = file && !isHeicImage(file) ? URL.createObjectURL(file) : "";
     setStudyPreviewUrl(previewUrlRef.current);
     setStudyFile(file);
   }
 
   function selectMember(memberId: string) {
     selectionVersion.current += 1;
-    imageSelectionVersion.current += 1;
     setSelectedMemberId(memberId);
     setSelectedStudyFile(null);
     setStudyFileError("");
-    setImageProcessing(false);
     setDeadlineInput("");
     wakeMutation.reset();
     studyMutation.reset();
@@ -324,36 +265,23 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
     });
   }
 
-  async function selectImage(file: File | undefined) {
-    const fileSelectionVersion = ++imageSelectionVersion.current;
+  function selectImage(file: File | undefined) {
     setStudyFileError("");
-    setImageProcessing(false);
-    if (!file) {
-      setSelectedStudyFile(null);
-      return;
-    }
     setSelectedStudyFile(null);
-    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
-      setStudyFileError("JPG, PNG, WebP 이미지만 올릴 수 있어요.");
+    if (!file) return;
+    if (!isAllowedStudyImage(file)) {
+      setStudyFileError("JPG·PNG·WebP·HEIC 이미지만 올릴 수 있어요.");
       return;
     }
-
-    setImageProcessing(true);
-    try {
-      const webpFile = await convertImageToWebp(file);
-      if (imageSelectionVersion.current !== fileSelectionVersion) return;
-      setSelectedStudyFile(webpFile);
-    } catch (error) {
-      if (imageSelectionVersion.current === fileSelectionVersion) {
-        setStudyFileError(error instanceof Error ? error.message : "이미지 변환에 실패했어요. 다시 선택해 주세요.");
-      }
-    } finally {
-      if (imageSelectionVersion.current === fileSelectionVersion) setImageProcessing(false);
+    if (file.size === 0 || file.size > MAX_IMAGE_UPLOAD_SIZE) {
+      setStudyFileError("이미지는 4MiB 이하로 선택해 주세요.");
+      return;
     }
+    setSelectedStudyFile(file);
   }
 
   function submitStudyCheckin() {
-    if (!selectedMember || !readyToday || !studyFile || studyPending || imageProcessing) return;
+    if (!selectedMember || !readyToday || !studyFile || studyPending) return;
     studyMutation.mutate({
       memberId: selectedMember.id,
       date: activeDate,
@@ -494,16 +422,15 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
                     className={styles.fileInput}
                     id="study-image"
                     type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    disabled={imageProcessing || studyPending}
+                    accept={STUDY_IMAGE_ACCEPT}
+                    disabled={studyPending}
                     onChange={(event) => {
-                      void selectImage(event.target.files?.[0]);
+                      selectImage(event.target.files?.[0]);
                       event.currentTarget.value = "";
                     }}
                     aria-describedby="file-help"
                   />
-                  <p id="file-help" className={styles.fileHelp}>JPG·PNG는 WebP로 변환해요. 최종 WebP 3MiB 이하</p>
-                  {imageProcessing && <p className={styles.fileHelp} role="status">이미지를 WebP로 변환하고 있어요.</p>}
+                  <p id="file-help" className={styles.fileHelp}>JPG·PNG·WebP·HEIC, 원본 4MiB 이하 · 서버에서 WebP로 변환 후 3MiB 이하로 저장해요.</p>
                 </div>
               ) : (
                 <>
@@ -512,25 +439,25 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
                     className={styles.fileInput}
                     id="study-image"
                     type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    disabled={imageProcessing || studyPending}
+                    accept={STUDY_IMAGE_ACCEPT}
+                    disabled={studyPending}
                     onChange={(event) => {
-                      void selectImage(event.target.files?.[0]);
+                      selectImage(event.target.files?.[0]);
                       event.currentTarget.value = "";
                     }}
                     aria-describedby="file-help"
                   />
-                  <p id="file-help" className={styles.fileHelp}>JPG·PNG는 WebP로 변환해요. 최종 WebP 3MiB 이하 · 저장한 이미지는 모든 참여자가 볼 수 있어요.</p>
+                  <p id="file-help" className={styles.fileHelp}>JPG·PNG·WebP·HEIC, 원본 4MiB 이하 · 서버에서 WebP로 변환 후 3MiB 이하로 저장해요. 저장한 이미지는 모든 참여자가 볼 수 있어요.</p>
                   {readyToday.studyCheckin && studyFile && (
                     <div className={styles.currentImage}>
                       <span>현재 저장된 인증 이미지</span>
                       <img src={readyToday.studyCheckin.imageUrl} alt="현재 저장된 취준 인증 이미지" />
                     </div>
                   )}
+                  {studyFile && isHeicImage(studyFile) && <p className={styles.fileHelp}>{studyFile.name} 선택됨 · HEIC 미리보기는 저장 후 확인할 수 있어요.</p>}
                   {studyPreviewUrl && <img className={styles.previewImage} src={studyPreviewUrl} alt="선택한 취준 인증 이미지 미리보기" />}
-                  {imageProcessing && <p className={styles.fileHelp} role="status">이미지를 WebP로 변환하고 있어요.</p>}
-              <ActionButton className={styles.studyButton} type="button" variant="brandSolid" size="large" onClick={submitStudyCheckin} disabled={!studyFile || studyPending || imageProcessing}>
-                    {imageProcessing ? "WebP 변환 중…" : studyPending ? "이미지 저장 중…" : `${readyToday.member.name} 님으로 취준 인증하기`}
+              <ActionButton className={styles.studyButton} type="button" variant="brandSolid" size="large" onClick={submitStudyCheckin} disabled={!studyFile || studyPending}>
+                    {studyPending ? "WebP 변환·저장 중…" : `${readyToday.member.name} 님으로 취준 인증하기`}
               </ActionButton>
                 </>
               )}

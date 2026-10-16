@@ -19,6 +19,8 @@
 
 - 브라우저는 이름 선택·미리보기·표시 상태를 담당한다.
 - 서버는 요청·파일 검증과 Supabase 접근을 담당한다.
+- 취준 이미지는 브라우저에서 원본을 보내고 Node.js 업로드 API가 `sharp`로 WebP 변환한다.
+  HEIC/HEIF는 `heic-decode`로 픽셀을 읽으며, 원본 4MiB·5천만 화소와 최종 WebP 3MiB를 제한한다.
 - DB는 날짜·시각·중복·월 1회 제한과 이력 일관성을 담당한다.
 - 브라우저에서 server secret을 쓰거나 직접 table·Storage 쓰기를 하지 않는다.
 - schema·함수·constraint·RLS·Storage policy는 Supabase Dashboard에서 수동 관리한다.

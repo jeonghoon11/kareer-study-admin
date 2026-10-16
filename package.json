@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "check-types": "tsc --noEmit",
+    "test:study-upload": "node scripts/test-study-upload.mjs",
     "test:weekly-fines": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/test-weekly-fines.mjs",
     "test:query-cache": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/test-query-cache.mjs"
   },
@@ -16,9 +17,11 @@
     "@seed-design/react": "2.3.0",
     "@tanstack/react-query": "5.104.2",
     "@vanilla-extract/css": "1.21.2",
+    "heic-decode": "2.1.0",
     "next": "16.4.1",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "sharp": "0.35.5"
   },
   "devDependencies": {
     "@types/node": "^20",

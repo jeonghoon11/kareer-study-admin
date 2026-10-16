@@ -16,7 +16,7 @@ const ERROR_DETAILS: Record<ApiErrorCode, { status: number; message: string }> =
   MONTHLY_CHANGE_LIMIT: { status: 409, message: "이번 달 기상 시간 변경을 이미 사용했어요." },
   VERSION_CONFLICT: { status: 409, message: "다른 기기에서 이미지가 변경됐어요. 최신 기록을 다시 확인해 주세요." },
   DATE_CHANGED: { status: 409, message: "날짜가 바뀌었어요. 오늘 기록을 다시 확인해 주세요." },
-  INVALID_IMAGE: { status: 415, message: "JPG, PNG, WebP 이미지를 3MiB 이하로 선택해 주세요." },
+  INVALID_IMAGE: { status: 415, message: "JPG·PNG·WebP·HEIC 이미지를 4MiB 이하로 선택해 주세요. 손상된 파일, 5천만 화소 초과 또는 변환 후 WebP가 3MiB를 넘는 이미지는 저장할 수 없어요." },
   UPLOAD_FAILED: { status: 502, message: "이미지 업로드에 실패했어요. 다시 시도해 주세요." },
   SAVE_FAILED: { status: 500, message: "저장에 실패했어요. 잠시 후 다시 시도해 주세요." },
 };
