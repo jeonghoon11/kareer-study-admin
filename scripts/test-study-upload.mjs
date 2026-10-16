@@ -133,12 +133,120 @@ try {
     await page.reload();
     await page.getByRole('img', {name:'업로드 테스트 님의 오늘 취준 인증', exact:true}).waitFor();
     await page.screenshot({path:'output/playwright/study-upload-e2e.png', fullPage:true});
+    let updateStage = 'version endpoint';
+    try {
+      const versionResponse = await page.request.get('http://127.0.0.1:3100/api/app-version');
+      check(versionResponse.headers()['cache-control'].includes('no-store'), 'Version endpoint must bypass caches');
+      const currentVersion = (await versionResponse.json()).version;
+      check(typeof currentVersion === 'string' && currentVersion.length > 0, 'Build version is required');
+      let latestVersion = currentVersion;
+      let versionStatus = 200;
+      let versionChecks = 0;
+      let reloads = 0;
+      await page.route('**/api/app-version', async route => {
+        versionChecks++;
+        await route.fulfill({status:versionStatus, json:{version:latestVersion}});
+      });
+      page.on('request', request => {
+        if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+          reloads++;
+          latestVersion = currentVersion;
+        }
+      });
+      const focusAndCheck = async () => {
+        const checked = page.waitForResponse(r => r.url().endsWith('/api/app-version'), {timeout:5000});
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await checked;
+        await page.waitForTimeout(150);
+      };
+      const nextReload = () => page.waitForEvent('domcontentloaded');
+      updateStage = 'same build focus';
+      await focusAndCheck();
+      check(reloads === 0, 'Same build must not reload');
+      versionStatus = 503;
+      updateStage = 'failed check focus';
+      await focusAndCheck();
+      check(reloads === 0, 'Failed version check must not reload');
+      versionStatus = 200;
+      latestVersion = 123;
+      updateStage = 'invalid check focus';
+      await focusAndCheck();
+      check(reloads === 0, 'Invalid version response must not reload');
+      latestVersion = currentVersion;
+      await page.clock.install();
+      const idleChecks = versionChecks;
+      await page.clock.fastForward(31_000);
+      await page.waitForTimeout(150);
+      check(versionChecks === idleChecks, 'There must be no periodic version polling');
+      latestVersion = 'test-new-deployment';
+      updateStage = 'return to idle app';
+      const returnedToApp = nextReload();
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', {bubbles:true})));
+      await returnedToApp;
+      await page.getByRole('img', {name:'업로드 테스트 님의 오늘 취준 인증', exact:true}).waitFor();
+      check(reloads === 1, 'Returning to an idle app must apply the new build');
+      await page.locator('summary').click();
+      await page.locator('#deadline-input').fill('09:15');
+      updateStage = 'deadline draft refetch';
+      latestVersion = 'test-new-deployment';
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await page.clock.fastForward(31_000);
+      const refetched = page.waitForResponse(r => r.url().includes('/today'), {timeout:5000});
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
+        document.dispatchEvent(new Event('visibilitychange', {bubbles:true}));
+        Object.defineProperty(document, 'visibilityState', {configurable:true, value:'visible'});
+        document.dispatchEvent(new Event('visibilitychange', {bubbles:true}));
+      });
+      await page.clock.runFor(200);
+      await refetched;
+      await page.waitForTimeout(150);
+      check(reloads === 1, 'Unsaved deadline must block app updates');
+      check(await page.locator('#deadline-input').inputValue() === '09:15', 'Refetch must preserve the deadline draft');
+      await page.route('**/api/wake-deadlines', route => route.fulfill({json:{
+        date:'${date}', serverNow:'${serverNow}', deadline:{currentTime:'08:00',nextTime:'09:15',effectiveFrom:'${date}',canChange:false,changedThisMonth:true}
+      }}));
+      const deadlineSaved = nextReload();
+      updateStage = 'save deadline';
+      await page.getByRole('button', {name:'내일부터 적용', exact:true}).click();
+      await deadlineSaved;
+      await page.getByRole('img', {name:'업로드 테스트 님의 오늘 취준 인증', exact:true}).waitFor();
+      check(reloads === 2, 'Saving the deadline must resume the deferred update');
+      await page.locator('#study-image').setInputFiles('output/playwright/sample.png');
+      updateStage = 'upload protection';
+      latestVersion = 'test-new-deployment';
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await page.waitForTimeout(150);
+      check(reloads === 2, 'Selected photo must block app updates');
+      let releaseUpload;
+      const uploadGate = new Promise(resolve => { releaseUpload = resolve; });
+      await page.route('**/api/study-checkins', async route => { await uploadGate; await route.continue(); });
+      const uploadCompleted = page.waitForResponse(r => r.url().endsWith('/api/study-checkins') && r.request().method() === 'POST');
+      await page.getByRole('button', {name:'업로드 테스트 님으로 취준 인증하기', exact:true}).click();
+      await page.getByRole('button', {name:'WebP 변환·저장 중…', exact:true}).waitFor();
+      await page.getByRole('combobox').selectOption('');
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await page.waitForTimeout(150);
+      check(reloads === 2, 'Pending upload must block updates even after changing members');
+      const uploadSaved = nextReload();
+      releaseUpload();
+      check((await uploadCompleted).ok(), 'Deferred upload must finish successfully');
+      await uploadSaved;
+      await page.getByRole('combobox').selectOption('${memberId}');
+      await page.getByRole('img', {name:'업로드 테스트 님의 오늘 취준 인증', exact:true}).waitFor();
+      check(reloads === 3, 'Completed upload must resume the deferred update');
+      await page.screenshot({path:'output/playwright/app-update-e2e.png', fullPage:true});
+    } catch (error) {
+      await page.screenshot({path:'output/playwright/app-update-failure.png', fullPage:true});
+      throw new Error(updateStage + ': ' + error.message);
+    }
     return 'STUDY_UPLOAD_E2E_PASSED';
   }`;
   await writeFile("output/playwright/browser-test.txt", browserCode);
   await runCli("open", "http://127.0.0.1:3100/certify");
   const output = await runCli("run-code", "--filename", "output/playwright/browser-test.txt");
   assert.match(output, /### Result\s+"STUDY_UPLOAD_E2E_PASSED"/);
+  console.log('App update E2E passed: return-to-app update, no polling, same/failed/invalid version checks, deadline draft/refetch/save, selected photo and pending upload protection.');
   const objectCount = createdPaths.size;
   for (const [name, type, bytes] of [
     ["empty.jpg", "image/jpeg", new Uint8Array()],

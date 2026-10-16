@@ -11,6 +11,7 @@ import { estimateServerNow, formatKoreanDate, formatKoreanTime, formatTime, kore
 import { updateDeadlineCaches, updateStudyCaches, updateWakeCaches } from "../_lib/query-cache";
 import { queryKeys } from "../_lib/query-keys";
 import { QUERY_STALE_TIME } from "../_lib/query-config";
+import { useAppUpdateBlocker } from "../app-updates";
 import type { DeadlineResponse, MembersResponse, StudyCheckin, TodayResponse, WakeCheckin, WeekResponse } from "../_lib/types";
 import styles from "./certification-form.module.css";
 
@@ -42,7 +43,7 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
   const [studyFile, setStudyFile] = useState<File | null>(null);
   const [studyPreviewUrl, setStudyPreviewUrl] = useState("");
   const [studyFileError, setStudyFileError] = useState("");
-  const [deadlineInput, setDeadlineInput] = useState("");
+  const [deadlineInput, setDeadlineInput] = useState<string | null>(null);
   const selectionVersion = useRef(0);
   const previewUrlRef = useRef("");
   const membersQuery = useQuery({
@@ -143,7 +144,7 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
       updateDeadlineCaches(queryClient, variables.memberId, variables.date, response);
       if (variables.selectionVersion === selectionVersion.current) {
         setActiveDate(response.date);
-        setDeadlineInput(formatTime(response.deadline.nextTime || response.deadline.currentTime));
+        setDeadlineInput(null);
       }
     },
   });
@@ -170,6 +171,10 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
   const deadlineError = deadlineMutation.isError && deadlineMutation.variables?.selectionVersion === selectionVersion.current
     ? errorMessage(deadlineMutation.error)
     : "";
+  const savedDeadline = readyToday ? formatTime(readyToday.member.nextWakeDeadline || readyToday.member.wakeDeadline) : "";
+  const deadlineValue = deadlineInput ?? savedDeadline;
+  const hasUnsavedDeadline = deadlineInput !== null && deadlineInput !== savedDeadline;
+  useAppUpdateBlocker(Boolean(studyFile) || hasUnsavedDeadline);
 
   useEffect(() => {
     try {
@@ -217,20 +222,13 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
     // Follow the server's KST date after midnight and discard the previous date's form state.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setActiveDate(effectiveDate);
-    setDeadlineInput("");
+    setDeadlineInput(null);
     setSelectedStudyFile(null);
     setStudyFileError("");
     wakeMutation.reset();
     studyMutation.reset();
     deadlineMutation.reset();
   }, [activeDate, deadlineMutation, effectiveDate, studyMutation, wakeMutation]);
-
-  useEffect(() => {
-    if (!readyToday) return;
-    // Synchronize the editable field with the newly selected member/day record.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setDeadlineInput(formatTime(readyToday.member.nextWakeDeadline || readyToday.member.wakeDeadline));
-  }, [readyToday]);
 
   function setSelectedStudyFile(file: File | null) {
     if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
@@ -244,7 +242,7 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
     setSelectedMemberId(memberId);
     setSelectedStudyFile(null);
     setStudyFileError("");
-    setDeadlineInput("");
+    setDeadlineInput(null);
     wakeMutation.reset();
     studyMutation.reset();
     deadlineMutation.reset();
@@ -297,7 +295,7 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
     deadlineMutation.mutate({
       memberId: selectedMember.id,
       date: activeDate,
-      deadlineTime: deadlineInput,
+      deadlineTime: deadlineValue,
       selectionVersion: selectionVersion.current,
     });
   }
@@ -485,7 +483,7 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
               <input
                 id="deadline-input"
                 type="time"
-                value={deadlineInput}
+                value={deadlineValue}
                 onChange={(event) => setDeadlineInput(event.target.value)}
                 disabled={!readyToday.member.canChangeWakeDeadline || deadlinePending}
               />
@@ -493,7 +491,7 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
                 type="button"
                 className={styles.secondaryButton}
                 onClick={submitDeadlineChange}
-                disabled={!readyToday.member.canChangeWakeDeadline || !deadlineInput || deadlinePending}
+                disabled={!readyToday.member.canChangeWakeDeadline || !deadlineValue || deadlinePending}
               >
                 {deadlinePending ? "저장 중…" : "내일부터 적용"}
               </button>
