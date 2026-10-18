@@ -57,17 +57,24 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
       const cacheAge = cachedWeekQuery ? Date.now() - cachedWeekQuery.state.dataUpdatedAt : Number.POSITIVE_INFINITY;
       const canReuseWeek = cachedWeek && cachedWeekQuery && !cachedWeekQuery.state.isInvalidated && cacheAge <= QUERY_STALE_TIME;
 
-      if (canReuseWeek) {
-        const serverNow = estimateServerNow(cachedWeek.serverNow, cachedWeekQuery.state.dataUpdatedAt);
+      const serverNow = cachedWeekQuery && cachedWeek
+        ? estimateServerNow(cachedWeek.serverNow, cachedWeekQuery.state.dataUpdatedAt)
+        : null;
+      const date = serverNow ? koreanDate(serverNow) : "";
+      const hasToday = cachedWeek && date >= cachedWeek.startDate && date <= cachedWeek.endDate;
+
+      if (canReuseWeek && hasToday && serverNow) {
         return {
-          date: koreanDate(serverNow),
+          date,
           serverNow: serverNow.toISOString(),
-          members: cachedWeek.members.map((member) => ({
-            id: member.id,
-            name: member.name,
-            displayOrder: member.displayOrder,
-            joinedOn: member.joinedOn,
-          })),
+          members: cachedWeek.members
+            .filter((member) => member.days.some((day) => day.date === date && day.isParticipating))
+            .map((member) => ({
+              id: member.id,
+              name: member.name,
+              displayOrder: member.displayOrder,
+              joinedOn: member.joinedOn,
+            })),
         };
       }
 

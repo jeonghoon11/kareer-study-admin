@@ -53,6 +53,7 @@ const server = createServer(async (request, response) => {
       study = { id: crypto.randomUUID(), member_id: memberId, date, image_path: args.p_image_path, submitted_at: study?.submitted_at ?? serverNow, updated_at: serverNow, request_id: args.p_request_id, version: (study?.version ?? 0) + 1 };
       result = study;
     } else if (url.pathname.endsWith("/members")) result = [member];
+    else if (url.pathname.endsWith("/member_participation_periods")) result = [{ member_id: memberId, starts_on: member.joined_on, ends_on: null }];
     else if (url.pathname.endsWith("/study_checkins")) result = study ? [study] : [];
     else if (url.pathname.endsWith("/wake_deadline_history")) result = [{ member_id: memberId, deadline_time: "08:00", effective_from: "2026-10-12" }];
     else if (url.pathname.endsWith("/wake_checkins") || url.pathname.endsWith("/weekly_success_targets")) result = [];

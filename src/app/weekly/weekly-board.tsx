@@ -60,15 +60,15 @@ function StatusText({ children, tone }: { children: ReactNode; tone: string }) {
   );
 }
 
-function WakeStatus({ day, memberName, isToday, isFuture, isBeforeJoin, onOpen }: {
+function WakeStatus({ day, memberName, isToday, isFuture, isNotParticipating, onOpen }: {
   day: WeekDay;
   memberName: string;
   isToday: boolean;
   isFuture: boolean;
-  isBeforeJoin: boolean;
+  isNotParticipating: boolean;
   onOpen: (details: CheckinDetails) => void;
 }) {
-  if (isBeforeJoin) return <span className={styles.notApplicable}>기상 · 대상 아님</span>;
+  if (isNotParticipating) return <span className={styles.notApplicable}>기상 · 대상 아님</span>;
   if (isFuture) return <span className={styles.future}>기상 · —</span>;
   const checkin = day.wakeCheckin;
   if (isToday && !checkin) return <span className={styles.pending}>기상 · 진행 중</span>;
@@ -100,17 +100,17 @@ function StudyStatus({
   memberName,
   isToday,
   isFuture,
-  isBeforeJoin,
+  isNotParticipating,
   onOpen,
 }: {
   day: WeekDay;
   memberName: string;
   isToday: boolean;
   isFuture: boolean;
-  isBeforeJoin: boolean;
+  isNotParticipating: boolean;
   onOpen: (details: CheckinDetails) => void;
 }) {
-  if (isBeforeJoin) return <span className={styles.notApplicable}>취준 · 대상 아님</span>;
+  if (isNotParticipating) return <span className={styles.notApplicable}>취준 · 대상 아님</span>;
   if (isFuture) return <span className={styles.future}>취준 · —</span>;
   const checkin = day.studyCheckin;
   if (isToday && !checkin) return <span className={styles.pending}>취준 · 진행 중</span>;
@@ -328,7 +328,7 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
                       <th className={styles.memberCell} scope="row">{member.name}</th>
                       {dates.map((date) => {
                         const day = member.days.find((entry) => entry.date === date);
-                        const isBeforeJoin = date < member.joinedOn;
+                        const isNotParticipating = !day?.isParticipating;
                         const isFuture = date > today;
                         const isToday = date === today;
                         return (
@@ -340,7 +340,7 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
                                   memberName={member.name}
                                   isToday={isToday}
                                   isFuture={isFuture}
-                                  isBeforeJoin={isBeforeJoin}
+                                  isNotParticipating={isNotParticipating}
                                   onOpen={setCheckinDetails}
                                 />
                                 <StudyStatus
@@ -348,7 +348,7 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
                                   memberName={member.name}
                                   isToday={isToday}
                                   isFuture={isFuture}
-                                  isBeforeJoin={isBeforeJoin}
+                                  isNotParticipating={isNotParticipating}
                                   onOpen={setCheckinDetails}
                                 />
                               </div>

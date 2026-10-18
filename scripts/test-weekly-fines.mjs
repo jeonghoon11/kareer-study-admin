@@ -9,9 +9,10 @@ const dates = Array.from({ length: 7 }, (_, index) => {
   return date.toISOString().slice(0, 10);
 });
 
-function makeWeek({ serverNow, joinedOn = startDate, records = {} }) {
+function makeWeek({ serverNow, joinedOn = startDate, records = {}, isParticipating = () => true }) {
   const days = dates.map((date) => ({
     date,
+    isParticipating: isParticipating(date),
     wakeCheckin: records[date]?.wake ? { recordedAt: `${date}T07:00:00+09:00` } : null,
     studyCheckin: records[date]?.study ? { submittedAt: `${date}T20:00:00+09:00` } : null,
   }));
@@ -66,6 +67,30 @@ assert.equal(joinedMidweek.members[0].successDays, 0);
 assert.equal(joinedMidweek.members[0].missedCheckins, 8, "dates before joining are excluded");
 assert.equal(joinedMidweek.members[0].fine, 4_000);
 
+const pausedWeek = makeWeek({
+  serverNow: "2025-01-12T15:00:00.000Z",
+  records: Object.fromEntries(dates.map((date) => [date, { wake: true, study: true }])),
+  isParticipating: (date) => date < dates[2] || date >= dates[5],
+});
+const resumedSummary = calculateWeeklySummary(pausedWeek);
+assert.equal(resumedSummary.members[0].successDays, 4, "only dates before the pause and from rejoining count");
+assert.equal(resumedSummary.members[0].missedCheckins, 0);
+assert.ok(pausedWeek.members[0].days[2].studyCheckin, "excluded dates retain their existing records");
+
+const pausedMisses = calculateWeeklySummary(makeWeek({
+  serverNow: "2025-01-12T15:00:00.000Z",
+  isParticipating: (date) => date < dates[2] || date >= dates[5],
+}));
+assert.equal(pausedMisses.members[0].missedCheckins, 8, "paused dates incur no missed-checkin fine");
+assert.equal(pausedMisses.members[0].fine, 4_000);
+
+const fullyPaused = calculateWeeklySummary(makeWeek({
+  serverNow: "2025-01-12T15:00:00.000Z",
+  isParticipating: () => false,
+}));
+assert.equal(fullyPaused.members[0].successDays, 0);
+assert.equal(fullyPaused.members[0].fine, 0, "a full week outside participation has no fine");
+
 const upcoming = calculateWeeklySummary({
   ...makeWeek({ serverNow: "2025-01-12T15:00:00.000Z" }),
   startDate: "2025-01-20",
@@ -100,6 +125,7 @@ const sampleWeek = {
       const hasRecord = (index) => mask?.[index + 1][memberIndex] === "1";
       return {
         date,
+        isParticipating: true,
         wakeCheckin: hasRecord(0) ? { recordedAt: null } : null,
         studyCheckin: hasRecord(1) ? { submittedAt: date } : null,
       };

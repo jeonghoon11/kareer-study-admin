@@ -10,7 +10,8 @@
     "check-types": "tsc --noEmit",
     "test:study-upload": "node scripts/test-study-upload.mjs",
     "test:weekly-fines": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/test-weekly-fines.mjs",
-    "test:query-cache": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/test-query-cache.mjs"
+    "test:query-cache": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/test-query-cache.mjs",
+    "test:participation": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/test-participation.mjs"
   },
   "dependencies": {
     "@seed-design/css": "2.5.0",

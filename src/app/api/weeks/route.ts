@@ -2,6 +2,7 @@ import { errorResponse, fail } from "../../../shared/http/api-response";
 import { isMonday, shiftDate } from "../../../shared/time/korean-date";
 import { publicStudyImageUrl, supabaseRpc, supabaseSelect } from "../../../shared/supabase/server";
 import { WEEKLY_SUCCESS_TARGET } from "../../weekly/weekly-summary";
+import { isParticipatingOn, type ParticipationPeriod } from "../../_lib/participation";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +26,7 @@ export async function GET(request: Request) {
     if (!isMonday(startDate)) fail("INVALID_INPUT");
 
     const endDate = shiftDate(startDate, 6);
-    const [clock, members, savedTargets] = await Promise.all([
+    const [clock, memberRows, savedTargets, periods] = await Promise.all([
       supabaseRpc<Clock | Clock[]>("get_server_clock", {}, "publishable"),
       supabaseSelect<MemberRow[]>("members", new URLSearchParams({
         select: "id,name,display_order,joined_on",
@@ -37,9 +38,15 @@ export async function GET(request: Request) {
         week_start: `eq.${startDate}`,
         limit: "1",
       })),
+      supabaseSelect<ParticipationPeriod[]>("member_participation_periods", new URLSearchParams({
+        select: "member_id,starts_on,ends_on",
+        starts_on: `lte.${endDate}`,
+        or: `(ends_on.is.null,ends_on.gt.${startDate})`,
+      })),
     ]);
     const serverClock = Array.isArray(clock) ? clock[0] : clock;
     const successTarget = savedTargets[0]?.success_target ?? WEEKLY_SUCCESS_TARGET;
+    const members = memberRows.filter((member) => periods.some((period) => period.member_id === member.id));
 
     if (members.length === 0) {
       return Response.json({ startDate, endDate, serverNow: serverClock.serverNow, successTarget, members: [] });
@@ -67,6 +74,7 @@ export async function GET(request: Request) {
 
         return {
           date,
+          isParticipating: isParticipatingOn(periods, member.id, date),
           wakeDeadline: deadline?.deadline_time ?? "",
           wakeCheckin: wake ? {
             recordedAt: wake.recorded_at,

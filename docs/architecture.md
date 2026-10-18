@@ -22,6 +22,9 @@
 - 취준 이미지는 브라우저에서 원본을 보내고 Node.js 업로드 API가 `sharp`로 WebP 변환한다.
   HEIC/HEIF는 `heic-decode`로 픽셀을 읽으며, 원본 4MiB·5천만 화소와 최종 WebP 3MiB를 제한한다.
 - DB는 날짜·시각·중복·월 1회 제한과 이력 일관성을 담당한다.
+- 참여 기간은 `member_participation_periods`의 시작일 포함·종료일 제외 구간으로 관리한다.
+  API는 오늘 명단과 주간 명단을 기간으로 제한하고 날짜별 `isParticipating`을 전달한다.
+  프런트엔드는 이 값으로 대상 아님 표시와 성공일·벌금 제외를 판단한다.
 - 브라우저에서 server secret을 쓰거나 직접 table·Storage 쓰기를 하지 않는다.
 - schema·함수·constraint·RLS·Storage policy는 Supabase Dashboard에서 수동 관리한다.
   이 프로젝트에서는 성공적으로 수동 적용한 뒤 migration SQL을 저장소에서 제거했다.

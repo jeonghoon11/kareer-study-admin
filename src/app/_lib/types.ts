@@ -21,6 +21,7 @@ export type WeekStudyCheckin = Omit<StudyCheckin, "imageUrl"> & {
 
 export type WeekDay = {
   date: string;
+  isParticipating: boolean;
   wakeDeadline: string;
   wakeCheckin: WeekWakeCheckin | null;
   studyCheckin: WeekStudyCheckin | null;
