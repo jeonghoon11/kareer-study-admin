@@ -13,7 +13,7 @@ function makeWeek({ serverNow, joinedOn = startDate, records = {}, isParticipati
   const days = dates.map((date) => ({
     date,
     isParticipating: isParticipating(date),
-    wakeCheckin: records[date]?.wake ? { recordedAt: `${date}T07:00:00+09:00` } : null,
+    wakeCheckin: records[date]?.wake ? { recordedAt: `${date}T07:00:00+09:00`, isLate: records[date].isLate ?? false } : null,
     studyCheckin: records[date]?.study ? { submittedAt: `${date}T20:00:00+09:00` } : null,
   }));
   return {
@@ -49,6 +49,35 @@ assert.equal(underTargetWeek.members[0].successDays, 4);
 assert.equal(underTargetWeek.members[0].missedCheckins, 4, "two partial days and one empty day are four misses");
 assert.equal(underTargetWeek.members[0].fine, 2_000);
 assert.equal(underTargetWeek.totalFine, 2_000);
+
+const lateRecords = {
+  ...Object.fromEntries(dates.slice(0, 4).map((date) => [date, { wake: true, study: true }])),
+  [dates[4]]: { wake: true, isLate: true, study: true },
+  [dates[5]]: { wake: true, isLate: true },
+};
+const lateWeek = makeWeek({ serverNow: "2025-01-12T15:00:00.000Z", records: lateRecords });
+const lateSummary = calculateWeeklySummary(lateWeek);
+assert.equal(lateSummary.members[0].successDays, 4, "a late wake check-in does not count as a successful day");
+assert.equal(lateSummary.members[0].missedCheckins, 5, "late wake with study is one miss; late wake alone is two misses");
+assert.equal(lateSummary.totalFine, 2_500);
+const missingWakeWeek = makeWeek({
+  serverNow: lateWeek.serverNow,
+  records: {
+    ...lateRecords,
+    [dates[4]]: { study: true },
+    [dates[5]]: {},
+  },
+});
+assert.deepEqual(lateSummary, calculateWeeklySummary(missingWakeWeek), "late and missing wake check-ins follow the same rules");
+assert.equal(calculateWeeklySummary(lateWeek, 4).totalFine, 0, "meeting the target still waives late check-in fines");
+assert.equal(lateWeek.members[0].days[4].wakeCheckin.isLate, true, "summary calculation preserves the late record");
+const lateToday = makeWeek({
+  serverNow: "2025-01-10T14:59:59.999Z",
+  records: lateRecords,
+});
+assert.equal(calculateWeeklySummary(lateToday).members[0].successDays, 4);
+assert.equal(calculateWeeklySummary(lateToday).totalFine, 0, "today's late check-in is pending until Korean midnight");
+assert.equal(calculateWeeklySummary(lateToday, 5, "2025-01-10T15:00:00.000Z").totalFine, 500, "a late check-in incurs the missing-wake fine at Korean midnight");
 
 const provisional = calculateWeeklySummary(makeWeek({
   serverNow: "2025-01-07T03:00:00.000Z",
@@ -126,7 +155,7 @@ const sampleWeek = {
       return {
         date,
         isParticipating: true,
-        wakeCheckin: hasRecord(0) ? { recordedAt: null } : null,
+        wakeCheckin: hasRecord(0) ? { recordedAt: null, isLate: false } : null,
         studyCheckin: hasRecord(1) ? { submittedAt: date } : null,
       };
     }),

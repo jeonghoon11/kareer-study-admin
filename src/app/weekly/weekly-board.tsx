@@ -39,10 +39,10 @@ function fineStatusTone(status: WeekFineStatus): "positive" | "warning" | "neutr
 
 function fineStatusDescription(status: WeekFineStatus, successTarget: number): string {
   if (status === "provisional") {
-    return "오늘 이전 날짜의 누락만 계산해요. 오늘 빠진 인증은 한국 시간 자정 이후 반영돼요.";
+    return "오늘 이전 날짜의 미인증과 기상 지각만 계산해요. 오늘 기록은 한국 시간 자정 이후 벌금에 반영돼요.";
   }
   if (status === "final") {
-    return `성공일 ${successTarget}일 이상은 벌금이 없고, 그보다 적으면 빠진 인증 건마다 ₩${CHECKIN_FINE}이에요.`;
+    return `성공일 ${successTarget}일 이상은 벌금이 없고, 그보다 적으면 미인증·기상 지각 건마다 ₩${CHECKIN_FINE}이에요.`;
   }
   return `주 ${successTarget}회 성공을 기준으로 계산해요.`;
 }

@@ -1,7 +1,7 @@
 type WeeklyDay = {
   date: string;
   isParticipating: boolean;
-  wakeCheckin: { recordedAt: string | null } | null;
+  wakeCheckin: { recordedAt: string | null; isLate: boolean } | null;
   studyCheckin: { submittedAt: string } | null;
 };
 
@@ -87,14 +87,14 @@ export function calculateWeeklySummary(
 
       const day = member.days.find((entry) => entry.date === date);
       if (!day?.isParticipating) continue;
-      const hasWakeCheckin = Boolean(day.wakeCheckin);
+      const hasOnTimeWakeCheckin = Boolean(day.wakeCheckin && !day.wakeCheckin.isLate);
       const hasStudyCheckin = Boolean(day.studyCheckin);
 
-      if (hasWakeCheckin && hasStudyCheckin) successDays += 1;
+      if (hasOnTimeWakeCheckin && hasStudyCheckin) successDays += 1;
 
       const isClosedDate = status === "final" || date < today;
       if (isClosedDate) {
-        if (!hasWakeCheckin) missedCheckins += 1;
+        if (!hasOnTimeWakeCheckin) missedCheckins += 1;
         if (!hasStudyCheckin) missedCheckins += 1;
       }
     }
