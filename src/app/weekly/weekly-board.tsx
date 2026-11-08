@@ -149,7 +149,8 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
   const week = weekQuery.data;
   const estimatedServerNow = week ? estimateServerNow(week.serverNow, weekQuery.dataUpdatedAt) : null;
   const today = estimatedServerNow ? koreanDate(estimatedServerNow) : "";
-  const currentStart = estimatedServerNow ? koreanWeekStart(estimatedServerNow) : initialStartDate;
+  const fallbackStart = followingCurrentWeek ? startDate : initialStartDate;
+  const currentStart = estimatedServerNow ? koreanWeekStart(estimatedServerNow) : fallbackStart;
 
   const dates = weekDates(startDate);
   const displayedWeek = week?.startDate === startDate ? week : null;
