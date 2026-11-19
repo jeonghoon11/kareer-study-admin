@@ -12,3 +12,6 @@ next-env.d.ts
 .playwright-cli/
 output/playwright/
 .vercel/
+
+.open-next/
+.wrangler/

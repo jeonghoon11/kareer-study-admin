@@ -1,0 +1,9 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kareer-study-admin",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-19",
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "images": { "binding": "IMAGES" },
+  "keep_vars": true
+}
