@@ -1,16 +1,17 @@
 import { errorResponse } from "../../../shared/http/api-response";
-import { supabaseRpc, supabaseSelect } from "../../../shared/supabase/server";
+import { supabaseSelect } from "../../../shared/supabase/server";
+import { koreanDate } from "../../_lib/dates";
 import { isParticipatingOn, type ParticipationPeriod } from "../../_lib/participation";
 
 export const dynamic = "force-dynamic";
 
-type Clock = { date: string; serverNow: string };
 type MemberRow = { id: string; name: string; display_order: number; joined_on: string };
 
 export async function GET() {
   try {
-    const [clockResult, rows, periods] = await Promise.all([
-      supabaseRpc<Clock | Clock[]>("get_server_clock", {}, "publishable"),
+    const now = new Date();
+    const date = koreanDate(now);
+    const [rows, periods] = await Promise.all([
       supabaseSelect<MemberRow[]>("members", new URLSearchParams({
         select: "id,name,display_order,joined_on",
         is_active: "eq.true",
@@ -18,15 +19,15 @@ export async function GET() {
       })),
       supabaseSelect<ParticipationPeriod[]>("member_participation_periods", new URLSearchParams({
         select: "member_id,starts_on,ends_on",
+        starts_on: `lte.${date}`,
+        or: `(ends_on.is.null,ends_on.gt.${date})`,
       })),
     ]);
-    const clock = Array.isArray(clockResult) ? clockResult[0] : clockResult;
-    if (!clock) throw new Error("Server clock was not returned.");
 
     return Response.json({
-      date: clock.date,
-      serverNow: clock.serverNow,
-      members: rows.filter((member) => isParticipatingOn(periods, member.id, clock.date)).map((member) => ({
+      date,
+      serverNow: now.toISOString(),
+      members: rows.filter((member) => isParticipatingOn(periods, member.id, date)).map((member) => ({
         id: member.id,
         name: member.name,
         displayOrder: member.display_order,

@@ -85,7 +85,7 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
   const selectedMember = members?.find((member) => member.id === selectedMemberId) ?? null;
   const todayQuery = useQuery({
     queryKey: queryKeys.today(selectedMemberId, activeDate),
-    enabled: Boolean(selectedMember),
+    enabled: Boolean(selectedMember) || (membersQuery.isPending && Boolean(selectedMemberId)),
     queryFn: ({ signal }) => requestJson<TodayResponse>(
       `/api/members/${encodeURIComponent(selectedMemberId)}/today`,
       { signal },
@@ -214,14 +214,14 @@ export function CertificationForm({ initialWeekStart, initialDate }: { initialWe
     }
   }, [members, selectedMemberId]);
 
-  useEffect(() => {
-    if (!estimatedServerNow || !dateSource) return;
+  useEffect(function refreshAtKoreanMidnight() {
+    if (!dateSource) return;
     const timer = window.setTimeout(() => {
       void refetchMembers();
       if (selectedMember) void refetchToday();
     }, millisecondsUntilCachedServerMidnight(dateSource.serverNow, dateSourceUpdatedAt) + 100);
     return () => window.clearTimeout(timer);
-  }, [dateSource, dateSourceUpdatedAt, estimatedServerNow, refetchMembers, refetchToday, selectedMember]);
+  }, [dateSource, dateSourceUpdatedAt, refetchMembers, refetchToday, selectedMember]);
 
   useEffect(() => {
     if (!effectiveDate || effectiveDate === activeDate) return;

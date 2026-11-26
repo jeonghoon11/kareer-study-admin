@@ -193,9 +193,8 @@ export function WeeklyBoard({ initialStartDate }: { initialStartDate: string }) 
         queryClient.setQueryData<WeekResponse>(entry.key, entry.data, { updatedAt: entry.updatedAt });
       }
     },
-    onSuccess: async (saved) => {
+    onSuccess: (saved) => {
       updateWeeklyTargetCache(queryClient, saved.weekStart, saved.successTarget);
-      await queryClient.invalidateQueries({ queryKey: queryKeys.week(saved.weekStart), exact: true });
     },
   });
 

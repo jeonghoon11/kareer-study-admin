@@ -54,12 +54,13 @@ async function readResponse<T>(response: Response): Promise<T> {
   return body as T;
 }
 
-export async function supabaseSelect<T>(table: string, query: URLSearchParams): Promise<T> {
+export async function supabaseSelect<T>(table: string, query: URLSearchParams, signal?: AbortSignal): Promise<T> {
   const { url, key } = getSupabaseConfig("publishable");
   const endpoint = new URL(`${url}/rest/v1/${table}`);
   endpoint.search = query.toString();
   const response = await fetch(endpoint, {
     headers: getHeaders(key),
+    signal,
     cache: "no-store",
   });
   return readResponse<T>(response);
