@@ -1,8 +1,13 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "kareer-study-admin",
-  "main": ".open-next/worker.js",
+  "main": "worker.mjs",
   "compatibility_date": "2026-11-19",
+  "compatibility_flags": ["nodejs_compat"],
+  "ratelimits": [
+    { "name": "READ_LIMIT", "namespace_id": "6611201", "simple": { "limit": 120, "period": 60 } },
+    { "name": "WRITE_LIMIT", "namespace_id": "6611202", "simple": { "limit": 30, "period": 60 } }
+  ],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "images": { "binding": "IMAGES" },
   "keep_vars": true
