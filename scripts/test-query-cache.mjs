@@ -16,7 +16,7 @@ let timestamp = Date.parse('2026-10-15T09:00:00Z');
 Date.now = () => timestamp;
 const client = new QueryClient({defaultOptions: {queries: {gcTime: Infinity, retry: false}}});
 const date = '2026-10-15', id = 'member-a';
-const makeWeek = (startDate, endDate, day) => ({startDate, endDate, serverNow: '2026-10-15T09:00:00Z', successTarget: 5, members: [{id, name: '윤서', days: [{date: day, isParticipating: true, wakeDeadline: '08:00', wakeCheckin: null, studyCheckin: null}]}]});
+const makeWeek = (startDate, endDate, day) => ({startDate, endDate, serverNow: '2026-10-15T09:00:00Z', successTarget: 5, members: [{id, name: '참여자 1', days: [{date: day, isParticipating: true, wakeDeadline: '08:00', wakeCheckin: null, studyCheckin: null}]}]});
 try {
   client.setQueryData(queryKeys.week('2026-10-12'), makeWeek('2026-10-12', '2026-10-18', date));
   client.setQueryData(queryKeys.week('2026-10-05'), makeWeek('2026-10-05', '2026-10-11', '2026-10-05'));
