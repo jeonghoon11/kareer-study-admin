@@ -2,6 +2,8 @@
 
 카리어 취업 준비 스터디 참여자들이 매일 기상과 취업 준비 활동을 인증하고, 서로의 기록을 주간 표로 확인하는 서비스입니다.
 
+**Tech Stack** · Next.js · TypeScript · TanStack Query · Supabase · Cloudflare Workers
+
 ## 프로젝트 문서
 
 AI 에이전트가 같은 기준으로 작업할 수 있도록 인증 정책과 검증 기준은 기술 명세에 모으고, 역할별 지침과 반복 작업 절차는 분리했습니다.
